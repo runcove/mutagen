@@ -1,0 +1,3 @@
+9f80febaeef2707a656d35675a969d8a47e8cc7321fcbdf8bf1d7a356e9573aa  cmd/mutagen/sync/create_nosspl.go
+76f21bf62a1617463b8fa710bbde9b2e122db69af6df5d7553062dc13db5de76  pkg/synchronization/compression/zstandard_nosspl.go
+93359498f356dd068b974f10dd56b8733a6776ec8e0b589d6afc97cd628bbf3e  pkg/synchronization/hashing/xxh128_nosspl.go

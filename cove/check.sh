@@ -6,6 +6,8 @@
 #  - each program has the one build tag it needs to start at all, and no other;
 #  - each program is for the system the archive's name says, and one for a Mac can watch files (FSEvents);
 #  - THIRD-PARTY-NOTICES names Mutagen, Go and every module that is in a program.
+# What is under the SSPL is known by where its code comes from, Mutagen's `sspl/` folder, and by the tag it needs. Not by the names of the
+# libraries for Zstandard and XXH128: they are free, that folder uses them too, and so do we.
 # --all: these are the archives of one version for all four kinds of laptop, with the same VM's half in each.
 set -euo pipefail
 exec python3 -I - "$@" <<'PY'
@@ -62,6 +64,10 @@ def program(data, name, notices, system, cpu, main):
     for module, version in sorted(modules):
         if f"{module.decode()} {version.decode()}" not in notices:
             bad.append(f"{name}: no licence text for {module.decode()} {version.decode()}")
+    # xxHash is a folder with a licence of its own inside another module.
+    inside = "zstd/internal/xxhash/"
+    if b"github.com/klauspost/compress/" + inside[:-1].encode() in data and not any(f"--- {inside}LICENSE" in n for n in notices):
+        bad.append(f"{name}: no licence text for {inside} in github.com/klauspost/compress")
 
 
 seen, versions, halves = [], set(), set()

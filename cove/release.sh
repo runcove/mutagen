@@ -71,7 +71,7 @@ publish() {
     [[ $name =~ -cove[0-9]+$ ]] || kind=(--prerelease)
     notes=$(mktemp)
     cat >"$notes" <<TEXT
-Mutagen, built from [upstream's commit $commit](https://github.com/mutagen-io/mutagen/commit/$commit) without its \`sspl/\` folder. The one line that differs is the version name.
+Mutagen, built from [upstream's commit $commit](https://github.com/mutagen-io/mutagen/commit/$commit) without its \`sspl/\` folder. It differs in the version name, and it has Zstandard and XXH128 from free libraries.
 
 - One archive for each kind of laptop: \`mutagen\`, its half for Linux VMs on both CPUs, and the licence texts of everything in them.
 - **The Mac programs are not signed by anybody.** They are signed later, by a person, elsewhere; a signed one has another checksum than the one here.

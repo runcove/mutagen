@@ -19,5 +19,8 @@ go run scripts/build.go --mode=local
 [ "$(build/mutagen version)" = "$version" ] || die "the program does not say it is $version"
 MUTAGEN_TEST_END_TO_END=full go test -count=1 -p 2 -timeout 25m ./pkg/... ./cmd/...
 # Ours once more by name: a test that is not there would be green above.
-go test -count=1 -v -run '^TestBorder' ./pkg/synchronization/endpoint/local | tee build/border.log
-[ "$(grep -c '^--- PASS: TestBorder' build/border.log)" = "$(grep -c '^func TestBorder' "$here/overlay/pkg/synchronization/endpoint/local/border_test.go")" ] || die "not every test of the border ran"
+tests=$(cd "$here/overlay" && find . -name '*_test.go' -exec sed -n 's/^func \(Test[A-Za-z0-9]*\)(.*/\1/p' {} +)
+folders=$(cd "$here/overlay" && find . -name '*_test.go' -exec dirname {} + | sort -u)
+# shellcheck disable=SC2086 # one word for each folder
+go test -count=1 -v -run "^($(paste -sd'|' - <<<"$tests"))\$" $folders | tee build/ours.log
+[ "$(sed -n 's/^--- PASS: \([A-Za-z0-9]*\) .*/\1/p' build/ours.log | sort)" = "$(sort <<<"$tests")" ] || die "not every test of ours ran"

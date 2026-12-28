@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # sums.sh <source>: every module upstream names has the checksum that Go's public database has for it.
-# Go asks that database only about modules missing from go.sum, and go.sum is upstream's. So we ask about all of them.
+# Go asks that database only about modules missing from go.sum, and go.sum is upstream's, with our two lines from `raised`. So we ask about all of them.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 if [ $# != 1 ] || [ ! -f "$1/go.sum" ]; then die "usage: sums.sh <source>"; fi
