@@ -16,7 +16,7 @@ half=''
 case "$(uname -s) $(uname -m)" in
 "Linux x86_64") targets=x86_64-unknown-linux-musl half=linux_amd64 ;;
 "Linux aarch64") targets=aarch64-unknown-linux-musl half=linux_arm64 ;;
-"Darwin arm64") targets=aarch64-apple-darwin; if arch -x86_64 /usr/bin/true 2>/dev/null; then targets+=" x86_64-apple-darwin"; fi ;;
+"Darwin arm64") targets=aarch64-apple-darwin; if arch -x86_64 /usr/bin/true 2>/dev/null; then targets+=" x86_64-apple-darwin"; else echo "NOT STARTED: the program for x86_64-apple-darwin, because this Mac cannot run it"; fi ;;
 "Darwin x86_64") targets=x86_64-apple-darwin ;;
 *) die "nothing is built for this machine" ;;
 esac
