@@ -24,7 +24,13 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 
 The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests and builds and checks every file. If all is green, it opens or updates a pull request that changes `cove/pin` only. If not, the run is red, and a pull request that is still open says so in a comment. **It never changes `master`: a person reads what changed upstream and merges.**
 
-The pull request has no checks of its own, because GitHub starts none for a pull request made by a workflow. The run it names is the proof. **To merge one: first open that run and see that all of it is green, for the commit in the pull request. If a comment names a later run that was red, find out why first. Then a security reviewer reads what changed upstream, and somebody else merges.** GitHub itself does not stop a merge without these.
+The pull request has no checks of its own, because GitHub starts none for a pull request made by a workflow. The run it names is the proof. To merge one:
+
+1. **Open that run** and see that all of it is green, for the commit in the pull request. If a comment names a later run that was red, find out why first.
+2. **A security reviewer reads what changed upstream** between the two commits in `cove/pin`: with `git diff` in a clone, because GitHub's comparison page leaves things out when a change is large. That includes each Go module whose version changed in `go.mod`, compared with its version before, and files that are not text. The reviewer names the upstream commit they read and the pull request's head that goes with it.
+3. **Somebody else merges exactly that head:** `gh pr merge <number> --merge --match-head-commit <head>`. If the daily run has moved the pull request on since, this refuses, and what is new is read first.
+
+GitHub itself only asks for a code owner's approval, and takes it back when the pull request moves on. It does not check the rest.
 
 When it stops:
 
@@ -40,7 +46,7 @@ When it stops:
 
 Everything is tested again and built twice on separate machines; different bytes stop the release. The tag comes last, so a release that stops leaves none. A published version is never replaced. Our tags are named `cove-v…`, never like upstream's. The Mac programs are not signed by anybody: that happens later, elsewhere, and changes their checksum.
 
-To check a file: `sha256sum -c SHA256SUMS --ignore-missing`, and `gh attestation verify <file> --repo runcove/mutagen`.
+To check a file: `sha256sum -c SHA256SUMS --ignore-missing`, and `gh attestation verify <file> --repo runcove/mutagen --signer-workflow runcove/mutagen/.github/workflows/cove-release.yml`. The last part says which workflow has to have made it; without it, any workflow here would do.
 
 ## To stop it
 
