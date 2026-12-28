@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: MIT
+# Publishes the programs of a commit that one of us has merged: when a new VERSION in cove/pin reaches master, and by hand.
+name: Release
+on:
+  push:
+    branches: [master]
+    paths: [cove/pin]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "A commit of our master (40 digits): publishes the COMMIT in its cove/pin. Empty: the VERSION in master's cove/pin."
+        type: string
+        default: ""
+permissions: {}
+concurrency:
+  group: cove-release
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      commit: ${{ steps.plan.outputs.commit }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+      name: ${{ steps.plan.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        run: cove/release.sh plan "$WHAT"
+        env:
+          WHAT: ${{ inputs.commit }}
+  test:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cove-test.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      upstream: ${{ needs.plan.outputs.upstream }}
+  first:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cove-build.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      upstream: ${{ needs.plan.outputs.upstream }}
+      copy: first
+  second:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cove-build.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      upstream: ${{ needs.plan.outputs.upstream }}
+      copy: second
+  # The only job that may publish. It starts nothing it was given: it compares checksums, reads the files and hands them on.
+  publish:
+    needs: [plan, test, first, second]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: cove-release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs-first
+          path: ${{ runner.temp }}/files
+      - run: cove/release.sh check "$RUNNER_TEMP/files" "$NAME" "$FIRST_SUM" "$SECOND_SUM"
+        env:
+          NAME: ${{ needs.plan.outputs.name }}
+          FIRST_SUM: ${{ needs.first.outputs.sum }}
+          SECOND_SUM: ${{ needs.second.outputs.sum }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/files/*
+      - run: cove/release.sh publish "$RUNNER_TEMP/files" "$NAME" "$COMMIT"
+        env:
+          NAME: ${{ needs.plan.outputs.name }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

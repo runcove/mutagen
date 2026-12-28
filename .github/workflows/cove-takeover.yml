@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# Each day: is there something new upstream? What is good comes as a pull request; a person merges it or not.
+name: Follow upstream
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: cove-takeover
+jobs:
+  newest:
+    if: github.ref == 'refs/heads/master'
+    # The most any job in there may ask for; each asks for its own part.
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/cove-follow.yml
+    with:
+      kind: newest
+  version:
+    if: github.ref == 'refs/heads/master'
+    # The most any job in there may ask for; each asks for its own part.
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/cove-follow.yml
+    with:
+      kind: version
+  # GitHub stops the schedule of a public repository after 60 days without a commit, and upstream is often silent for longer.
+  awake:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/cove-takeover.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

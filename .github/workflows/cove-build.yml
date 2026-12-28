@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: MIT
+# Builds and checks every file. Upstream's code is compiled here and never started.
+name: Mutagen's programs
+on:
+  workflow_call:
+    inputs:
+      commit: { type: string, required: true }
+      upstream: { type: string, default: "" }
+      # Which of two equal builds this is: part of the names of what it hands on.
+      copy: { type: string, required: true }
+    outputs:
+      sum:
+        description: The sha256 of SHA256SUMS, which names every file.
+        value: ${{ jobs.pack.outputs.sum }}
+permissions: {}
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sum: ${{ steps.build.outputs.sum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        run: cove/build.sh mac "$COMMIT" "$RUNNER_TEMP/mac" ${VERSION:+"$VERSION"}
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ inputs.upstream }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-${{ inputs.copy }}
+          path: ${{ runner.temp }}/mac/files
+          if-no-files-found: error
+          retention-days: 3
+  pack:
+    needs: mac
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sum: ${{ steps.build.outputs.sum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-${{ inputs.copy }}
+          path: ${{ runner.temp }}/mac
+      # Another job of this run could have replaced the files. It cannot change the checksum: that comes from the job itself.
+      - run: |
+          cd "$RUNNER_TEMP/mac"
+          echo "$SUM  SHA256SUMS" | sha256sum --strict -c
+          sha256sum --strict -c SHA256SUMS
+        env:
+          SUM: ${{ needs.mac.outputs.sum }}
+      - id: build
+        run: cove/build.sh pack "$COMMIT" "$RUNNER_TEMP/pack" ${VERSION:+"$VERSION"} mac="$RUNNER_TEMP/mac"
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ inputs.upstream }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ inputs.copy }}
+          path: ${{ runner.temp }}/pack/files
+          if-no-files-found: error
+          retention-days: 3
