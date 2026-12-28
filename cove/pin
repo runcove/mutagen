@@ -1,0 +1,14 @@
+# Read by the scripts beside it. KEY=value, no quotes.
+UPSTREAM=https://github.com/mutagen-io/mutagen
+# Where we are on upstream's default branch. A daily pull request proposes the next one.
+COMMIT=6ccfeaaf4dfd261e59ef9aac56e3c157b62e605b
+# Upstream's version we publish (v1.2.3) and its commit. A daily pull request proposes the next one; merging it publishes.
+VERSION=
+VERSION_COMMIT=
+# The Go toolchain that builds what is published.
+GO=go1.27.5
+# Raise this when our own files change what comes out (another toolchain, another flag): it is part of every version
+# name, and a published name is never used for other bytes.
+BUILD=1
+# Upstream's versions before this one are not built: they still need older tools.
+FIRST=0.19.0

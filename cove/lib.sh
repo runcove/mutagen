@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# shellcheck shell=bash
+# lib.sh: what the scripts here share. Read with `.`.
+# Text that upstream chose (tag names, file contents) is never printed and never part of a command: only commits
+# (40 hex digits) and versions made of digits and dots come out of these functions.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+die() { echo "$(basename "$0"): $*" >&2; exit 1; }
+# shellcheck source=cove/pin
+. "$here/pin"
+UPSTREAM=${COVE_UPSTREAM:-$UPSTREAM} # the tests name a repository of their own
+
+is_commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+is_version() { [[ $1 =~ ^v(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}$ ]]; }
+
+# git without anybody's settings, for upstream's repository.
+plain_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git "$@"; }
+
+# Go with every setting that matters said here. Modules come from the public proxy; its sums are checked.
+go_settings() {
+    unset GOROOT GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE GOEXPERIMENT GOAMD64 GOARM64
+    export GOTOOLCHAIN=$GO GOENV=off GOWORK=off GOFLAGS=-mod=readonly GOPROXY=${COVE_GOPROXY:-https://proxy.golang.org} GOSUMDB=sum.golang.org
+}
+
+sha256() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
+
+# A line for the next job, on a runner. Values are checked by the caller.
+output() { echo "$1=$2"; [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1=$2" >>"$GITHUB_OUTPUT"; }
