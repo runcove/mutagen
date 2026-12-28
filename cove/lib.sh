@@ -22,6 +22,15 @@ plain_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PRO
 
 # Go with every setting that matters said here. Modules come from the public proxy; its sums are checked.
 go_settings() {
+    local first
+    # GitHub's Macs have Go only in folders that variables like GOROOT_1_25_ARM64 name. The oldest is taken: it then fetches the Go in
+    # pin itself, compared with Go's checksum database.
+    if ! command -v go >/dev/null; then
+        first=("${!GOROOT_1_@}")
+        [ ${#first[@]} -gt 0 ] || die "there is no Go here"
+        PATH=${!first}/bin:$PATH
+        command -v go >/dev/null || die "there is no Go in the folder that ${first[0]} names"
+    fi
     unset GOROOT GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE GOEXPERIMENT GOAMD64 GOARM64
     export GOTOOLCHAIN=$GO GOENV=off GOWORK=off GOFLAGS=-mod=readonly GOPROXY=${COVE_GOPROXY:-https://proxy.golang.org} GOSUMDB=sum.golang.org
 }

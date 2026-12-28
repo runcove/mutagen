@@ -214,6 +214,11 @@ try "a version without its commit" "only one of" 's/^VERSION_COMMIT=.*/VERSION_C
 # Upstream can be asked for it, as GitHub gives out every fork's commits, and it is not in upstream's branch.
 try "a commit that is not in upstream's default branch" "not in upstream's default branch" "s/^COMMIT=.*/COMMIT=$v19/"
 
+echo "A machine without go on its PATH, as GitHub's Macs are"
+mkdir -p "$t/go25/bin" "$t/go27/bin" "$t/none"; printf '#!/bin/sh\n' | tee "$t/go25/bin/go" >"$t/go27/bin/go"; chmod +x "$t"/go2?/bin/go
+bare() { env -u GOROOT_1_25_ARM64 -u GOROOT_1_27_ARM64 "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"; }
+says "the oldest of its Go folders is used" "$t/go25/bin/go" bare GOROOT_1_27_ARM64="$t/go27" GOROOT_1_25_ARM64="$t/go25"
+
 echo "The release"
 says "the version that was merged" "name=cove-v0.19.0-cove1" "$c/release.sh" plan
 says "   at the commit that was merged, wherever the tag is now" "commit=$v19" "$c/release.sh" plan
