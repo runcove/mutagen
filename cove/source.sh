@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # source.sh <upstream commit> <new directory> [<upstream version>]: Mutagen at that commit as we build it, and prints the version name.
-# Three things differ from upstream: the folder `sspl/` is gone, the version has our tag, and our tests are beside theirs.
+# What differs from upstream: the folder `sspl/` is gone, the version has our tag, the files that `replaced` names are ours, and our
+# tests are beside theirs.
 # The commit's hash decides what is accepted, wherever it is fetched from.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -45,7 +46,14 @@ open(path, "w", encoding="utf-8").write(line.sub(f'\tVersionTag = "{tag}"', text
 print(f"{version}-{tag}")
 PY
 
+# In these files upstream says that a method is only in its SSPL part. Ours have it, and take their place. Each was read as it is at
+# the sum in `replaced`: what upstream changes there since, a person reads before ours go in.
+while read -r sum f; do
+    [ -f "$f" ] && [ "$(sha256 "$f")" = "$sum" ] || die "upstream changed or removed a file that ours takes the place of: $f"
+    [ -f "$here/overlay/$f" ] || die "there is no file of ours for $f"
+    rm "$f"
+done <"$here/replaced"
 while IFS= read -r f; do
-    [ ! -e "$f" ] || die "upstream has a file of its own where one of our tests goes: $f"
+    [ ! -e "$f" ] || die "upstream has a file of its own where one of ours goes: $f"
     mkdir -p "$(dirname "$f")"; cp "$here/overlay/$f" "$f"
 done < <(cd "$here/overlay" && find . -type f)

@@ -22,10 +22,10 @@ def go(*args):
     return subprocess.run(["go", *args], cwd=source, check=True, capture_output=True, text=True).stdout
 
 
-def texts(folder, name):
+def texts(folder, name, inside=""):
     found = sorted(p for p in folder.iterdir() if p.is_file() and WANTED.match(p.name))
-    whole = [(p.name, p.read_text(encoding="utf-8", errors="replace").strip()) for p in found]
-    licence = "\n".join(t for n, t in whole if not n.upper().startswith(("NOTICE", "PATENTS")))
+    whole = [(inside + p.name, p.read_text(encoding="utf-8", errors="replace").strip()) for p in found]
+    licence = "\n".join(t for n, t in whole if not n.removeprefix(inside).upper().startswith(("NOTICE", "PATENTS")))
     licence = " ".join(licence.replace("and/or", "and").split())
     if any(r.lower() in licence.lower() for r in REFUSED):
         sys.exit(f"notices: {name} is under a licence that may not ship")
@@ -34,6 +34,7 @@ def texts(folder, name):
     return whole
 
 
+contents = [pathlib.Path(p).read_bytes() for p in programs]
 modules = set()
 for program in programs:
     for line in go("version", "-m", str(pathlib.Path(program).resolve())).splitlines():
@@ -55,7 +56,13 @@ goroot = pathlib.Path(go("env", "GOROOT").strip())
 out.append(("Go and its standard library (https://go.dev)", texts(goroot, "Go")))
 for name, version in sorted(modules):
     where = json.loads(go("mod", "download", "-json", f"{name}@{version}"))["Dir"]
-    out.append((f"{name} {version}", texts(pathlib.Path(where), name)))
+    parts = texts(pathlib.Path(where), name)
+    # A folder inside a module can have a licence of its own. The programs name each source file in them, so they say which folders count.
+    for folder in sorted({p.parent for p in pathlib.Path(where).glob("*/**/*") if WANTED.match(p.name) and p.suffix != ".go"}):
+        inside = folder.relative_to(where).as_posix() + "/"
+        if any(f"{name}@{version}/{inside}".encode() in c for c in contents):
+            parts += texts(folder, f"{name}/{inside}", inside)
+    out.append((f"{name} {version}", parts))
 
 for title, parts in out:
     print("=" * 78, title, "=" * 78, sep="\n")

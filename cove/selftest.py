@@ -57,6 +57,14 @@ def archives(checker, t, version):
         own, other = (b"mutagencli", b"mutagenagent") if where == "program" else (b"mutagenagent", b"mutagencli")
         expect(f"the other program's tag in {where}", archive(**{where: p.replace(b"-tags=" + own, b"-tags=" + other)}), "is not built with the tag")
         expect(f"one tag more in {where}", archive(**{where: re.sub(rb"(build\t-tags=[a-z]+)", rb"\1,other", p)}), "is not built with the tag")
+    # Zstandard and XXH128 from the free libraries, with every licence text.
+    free = mac + b"dep\tgithub.com/klauspost/compress\tv1.18.5\th1:x\ndep\tgithub.com/zeebo/xxh3\tv1.1.0\th1:x\n\x00github.com/klauspost/compress/zstd/internal/xxhash.Sum64\x00"
+    module = f"{rule}\n%s\n{rule}\n\n--- LICENSE\n\nBSD\n"
+    texts = notices + (module % "github.com/zeebo/xxh3 v1.1.0" + module % "github.com/klauspost/compress v1.18.5").encode()
+    inside = b"\n--- zstd/internal/xxhash/LICENSE.txt\n\nMIT\n"
+    expect("the free libraries are not the SSPL", archive(program=free, notices=texts + inside), None)
+    expect("SSPL code beside the free libraries", archive(program=free + b"github.com/mutagen-io/mutagen/sspl/pkg/y", notices=texts + inside), "SSPL folder")
+    expect("the free libraries without the text of xxHash inside", archive(program=free, notices=texts), "no licence text for zstd/internal/xxhash/")
     expect("another program", archive(program=b"#!/bin/sh"), "is not a program of Mutagen")
     expect("a program for another system", archive(program=program(b"mutagen", b"linux", b"arm64")), "is not built for darwin")
     expect("the VM's halves exchanged", archive(amd=arm, arm=amd), "is not built for linux on amd64")

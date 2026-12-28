@@ -22,13 +22,15 @@ same() { echo "$2 / $3" >"$t/out"; if [ "$2" = "$3" ]; then ok "$1"; else bad "$
 # --- Upstream, made up: a small Go module laid out like Mutagen, with workflows of its own.
 up=$t/upstream
 git init -q -b master "$up"
-mkdir -p "$up"/{pkg/mutagen,sspl,scripts,cmd/mutagen,pkg/synchronization/endpoint/local,.github/workflows}
+method=pkg/synchronization/compression/zstandard_nosspl.go # one of the files that ours take the place of
+mkdir -p "$up"/{pkg/mutagen,sspl,scripts,cmd/mutagen,pkg/synchronization/{endpoint/local,compression},.github/workflows}
 printf 'module github.com/mutagen-io/mutagen\n\ngo 1.25.0\n' >"$up/go.mod"; : >"$up/go.sum"
 number() { printf 'package mutagen\n\nimport "fmt"\n\nconst (\n\tVersionMajor = 0\n\tVersionMinor = %s\n\tVersionPatch = 0\n\tVersionTag = "%s"\n)\n\nfunc Version() string {\n\treturn fmt.Sprintf("%%d.%%d.%%d-%%s", VersionMajor, VersionMinor, VersionPatch, VersionTag)\n}\n' "$1" "$2" >"$up/pkg/mutagen/version.go"; }
 number 19 dev
 printf 'package main\n\nimport (\n\t"fmt"\n\n\t"github.com/mutagen-io/mutagen/pkg/mutagen"\n)\n\nfunc main() { fmt.Println(mutagen.Version()) }\n' >"$up/cmd/mutagen/main.go"
 printf 'package main\n\nimport "os/exec"\n\nfunc main() {\n\tif exec.Command("go", "build", "-o", "build/mutagen", "./cmd/mutagen").Run() != nil {\n\t\tpanic("no build")\n\t}\n}\n' >"$up/scripts/build.go"
 printf 'package local\n' >"$up/pkg/synchronization/endpoint/local/local.go"
+printf 'package compression\n\nconst Has = false\n' >"$up/$method"
 echo x >"$up/sspl/x.go"; echo 'on: push' >"$up/.github/workflows/ci.yml"
 git -C "$up" add -A
 commit() { git -C "$up" add -A; git -C "$up" commit -q -m "$1"; git -C "$up" rev-parse HEAD; }
@@ -38,7 +40,9 @@ first=$(commit one)
 work=$t/work
 git init -q -b master "$work"
 cp -R "$here" "$work/cove"; rm -rf "$work/cove/overlay"
-mkdir -p "$work/cove/overlay/pkg/synchronization/endpoint/local"
+mkdir -p "$work"/cove/overlay/pkg/synchronization/{endpoint/local,compression}
+printf 'package compression\n\nconst Has = true\n' >"$work/cove/overlay/$method"
+(cd "$up"; sha256sum "$method" 2>/dev/null || shasum -a 256 "$method") >"$work/cove/replaced"
 printf 'package local\n\nimport "testing"\n\nfunc TestBorderHere(t *testing.T) {}\n' >"$work/cove/overlay/pkg/synchronization/endpoint/local/border_test.go"
 # Whatever our own pin says today, these tests begin at the same place.
 sed -i.bak -e "s/^COMMIT=.*/COMMIT=$first/" -e 's/^VERSION=.*/VERSION=/' -e 's/^VERSION_COMMIT=.*/VERSION_COMMIT=/' -e 's/^BUILD=.*/BUILD=1/' -e 's/^FIRST=.*/FIRST=0.19.0/' "$work/cove/pin"; rm "$work/cove/pin.bak"
@@ -94,6 +98,7 @@ begun=$(main)
 echo 'on: [push, schedule]' >"$up/.github/workflows/ci.yml"; echo 'on: push' >"$up/.github/workflows/new.yml"
 second=$(commit "upstream changes its own workflows")
 runs "upstream changes its workflows: a green take-over is proposed all the same" chain newest
+same "   our file is in the place of upstream's" "$(cat "$t/tested/$method")" "$(cat "$c/overlay/$method")"
 says "   its summary has a link that fills in the pull request" "https://example.org/o/r/compare/master...follow-upstream-newest?quick_pull=1&title=Follow+upstream%27s+default+branch&body=Upstream%27s" cat "$t/summary"
 # The command in the summary, run as somebody would who copies it.
 sed -n '/^```sh$/,/^```$/p' "$t/summary" | sed '1d;$d' >"$t/command"; bash "$t/command"
@@ -136,6 +141,16 @@ mkdir -p "$up/pkg/synchronization/endpoint/local"; printf 'package local\n' >"$u
 commit "a file where ours goes" >/dev/null
 refuses "a file of upstream's in the place of ours stops it" "file of its own" chain newest
 rm "$up/pkg/synchronization/endpoint/local/border_test.go"
+
+cp "$up/$method" "$t/method"; echo '// more' >>"$up/$method"
+commit "a file that ours takes the place of has changed" >/dev/null
+refuses "a change of upstream's in a file that ours takes the place of stops it" "ours takes the place of: $method" chain newest
+rm "$up/$method"; commit "and now it is gone" >/dev/null
+refuses "   and so does one that is gone" "ours takes the place of: $method" chain newest
+cp "$t/method" "$up/$method"; commit "it is back" >/dev/null
+mv "$c/overlay/$method" "$t/ours"
+refuses "a file to take the place of, and none of ours for it" "no file of ours" chain newest
+mv "$t/ours" "$c/overlay/$method"
 
 sed -i.bak 's/^\tVersionTag = .*/\tVersionTag = buildTag/' "$up/pkg/mutagen/version.go"; rm "$up/pkg/mutagen/version.go.bak"
 commit "the line we change looks different" >/dev/null
@@ -211,7 +226,7 @@ cp "$c/pin" "$t/pin"
 try() { # <what> <reason> <sed command>
     sed "$3" "$t/pin" >"$c/pin"; refuses "$1" "$2" "$c/takeover.sh" pin; cp "$t/pin" "$c/pin"
 }
-try "a command in it" "the form it should" '$a touch pwned'
+try "a command in it" "the form it should" $'s/^BUILD=.*/&\\\ntouch pwned/'
 try "a command in a value" "the form it should" 's/^BUILD=.*/BUILD=$(touch pwned)/'
 try "a value twice" "the form it should" '/^BUILD=/p'
 try "a value missing" "the form it should" '/^GO=/d'
