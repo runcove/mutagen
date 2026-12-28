@@ -100,7 +100,7 @@ sed -n '/^```sh$/,/^```$/p' "$t/summary" | sed '1d;$d' >"$t/command"; bash "$t/c
 says "   and a command that opens it" "pr create --repo o/r --base master --head follow-upstream-newest --title Follow upstream's default branch --body-file -" cat "$t/gh.log"
 says "   with a text that names the run which is its proof" "in https://example.org/o/r/actions/runs/1:" cat "$t/body"
 says "   as its commit does" "Run: https://example.org/o/r/actions/runs/1" ours log -1 --format=%B follow-upstream-newest
-same "   and it asked GitHub for nothing itself" "$(wc -l <"$t/gh.log")" 1
+same "   and it asked GitHub for nothing itself" "$(grep -c "" "$t/gh.log")" 1
 same "   its branch has that commit" "$(pinned follow-upstream-newest COMMIT)" "$second"
 same "   and one line of one file changed, nothing of upstream's was pushed" "$(ours diff --numstat master follow-upstream-newest)" "$(printf '1\t1\tcove/pin')"
 same "   and master has not moved" "$(main)" "$begun"
@@ -183,8 +183,9 @@ echo "A pull request that changes pin"
 refuses "upstream has moved the tag of its version" "not the commit of upstream's tag" "$c/takeover.sh" pin
 git -C "$up" tag -f v0.19.0 "$v19" >/dev/null
 under=$(git -C "$work" rev-parse HEAD^1) # master before the version was merged
+run_with() { printf '{"id": %s, "event": "%s", "head_repository": {"full_name": "%s"}, "status": "%s", "conclusion": %s}' "$@"; } # <id> <event> <repository> <status> <conclusion>
 latest() { # <status> <conclusion> <job> <its conclusion>: the newest daily run
-    printf '{"workflow_runs": [{"id": 8, "status": "%s", "conclusion": %s}]}' "$1" "$2" >"$t/runs.json"
+    printf '{"workflow_runs": [%s]}' "$(run_with 8 schedule o/r "$1" "$2")" >"$t/runs.json"
     printf '{"jobs": [{"name": "version / find", "conclusion": "success"}, {"name": "%s", "conclusion": "%s"}]}' "$3" "$4" >"$t/jobs.json"
 }
 latest completed '"success"' "version / propose $v19" success; : >"$t/summary"
@@ -195,6 +196,11 @@ latest in_progress null "version / propose $v19" success; refuses "the newest ru
 latest completed '"success"' "version / propose $second" success; refuses "it is green for another commit" "did not test this commit" "$c/takeover.sh" pin "$under"
 latest completed '"success"' "newest / propose $v19" success; refuses "it is green for that commit, but not as a version" "did not test this commit" "$c/takeover.sh" pin "$under"
 latest completed '"success"' "version / propose $v19" skipped; refuses "its job was skipped" "did not test this commit" "$c/takeover.sh" pin "$under"
+latest completed '"success"' "version / propose $v19" success
+printf '{"workflow_runs": [%s]}' "$(run_with 8 workflow_dispatch o/r completed '"success"')" >"$t/runs.json"; runs "a person started it" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s]}' "$(run_with 8 pull_request o/r completed '"success"')" >"$t/runs.json"; refuses "it is the run of a pull request" "there is no run" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s]}' "$(run_with 8 schedule x/r completed '"success"')" >"$t/runs.json"; refuses "it is the run of somebody's fork" "there is no run" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s, %s]}' "$(run_with 9 pull_request x/r completed '"success"')" "$(run_with 8 schedule o/r completed '"failure"')" >"$t/runs.json"; refuses "a fork's green run above our red one" "actions/runs/8" "$c/takeover.sh" pin "$under"
 echo '{"workflow_runs": []}' >"$t/runs.json"; refuses "there is no run" "there is no run" "$c/takeover.sh" pin "$under"
 runs "a pull request that leaves pin alone needs none" "$c/takeover.sh" pin HEAD
 sed "s/^COMMIT=.*/COMMIT=$first/" "$c/pin" >"$t/pin"; cp "$t/pin" "$c/pin"
@@ -216,8 +222,25 @@ try "a commit that is not in upstream's default branch" "not in upstream's defau
 
 echo "A machine without go on its PATH, as GitHub's Macs are"
 mkdir -p "$t/go25/bin" "$t/go27/bin" "$t/none"; printf '#!/bin/sh\n' | tee "$t/go25/bin/go" >"$t/go27/bin/go"; chmod +x "$t"/go2?/bin/go
-bare() { env -u GOROOT_1_25_ARM64 -u GOROOT_1_27_ARM64 "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"; }
+bare() { (unset "${!GOROOT_1_@}"; env "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"); } # a runner may have such variables of its own
 says "the oldest of its Go folders is used" "$t/go25/bin/go" bare GOROOT_1_27_ARM64="$t/go27" GOROOT_1_25_ARM64="$t/go25"
+
+echo "Starting the finished programs"
+made() { # <line of the program> <line of the VM's half>: archives for every machine, of programs made of shell
+    rm -rf "$t/made"; mkdir -p "$t/made/in" "$t/made/files"
+    printf '#!/bin/bash\n%s\n' "$1" >"$t/made/in/mutagen"; for a in linux_amd64 linux_arm64; do printf '#!/bin/bash\n%s\n' "$2" >"$t/made/in/$a"; done
+    chmod 755 "$t"/made/in/*; tar -czf "$t/made/in/mutagen-agents.tar.gz" -C "$t/made/in" linux_amd64 linux_arm64
+    for a in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do tar -czf "$t/made/files/cove-folder-0.19.0-cove1-$a.tar.gz" -C "$t/made/in" mutagen mutagen-agents.tar.gz; done
+    (cd "$t/made/files" && for a in cove-folder-*; do sha256sum "$a" 2>/dev/null || shasum -a 256 "$a"; done >SHA256SUMS); made=$( (sha256sum "$t/made/files/SHA256SUMS" 2>/dev/null || shasum -a 256 "$t/made/files/SHA256SUMS") | cut -d' ' -f1)
+}
+good='echo 0.19.0-cove1'
+sync='case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") for a in 1 2 3 4 5 6 7 8 9; do cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done >/dev/null 2>&1 & ;; esac'
+made "$sync" "$good"; says "programs that start" "keeps two folders the same" "$c/start.sh" "$t/made/files" "$made"
+refuses "other files than were built" "not the files that were built" "$c/start.sh" "$t/made/files" "${made//[0-9]/a}"
+made 'echo "panic: executable built with without correct tag" >&2; exit 2' "$good"; refuses "a program that does not start" "does not start: panic" "$c/start.sh" "$t/made/files" "$made"
+made 'echo 0.18.0' "$good"; refuses "a program of another version" "does not say it is 0.19.0-cove1" "$c/start.sh" "$t/made/files" "$made"
+made "$good; exit 0" "$good"; sed 's/n < 60/n < 1/' "$c/start.sh" >"$c/start-short.sh"; chmod 755 "$c/start-short.sh"; refuses "a program that keeps nothing the same" "does not keep two folders the same" "$c/start-short.sh" "$t/made/files" "$made"; rm "$c/start-short.sh"
+if [ "$(uname -s)" = Linux ]; then made "$sync" 'exit 1'; refuses "a VM's half that does not start" "the VM's half for linux_" "$c/start.sh" "$t/made/files" "$made"; fi
 
 echo "The release"
 says "the version that was merged" "name=cove-v0.19.0-cove1" "$c/release.sh" plan

@@ -28,7 +28,7 @@ export CGO_ENABLED=0
 mkdir "$out/p" "$out/bad"
 tar -xzf "$good" -C "$out/p" mutagen-agents.tar.gz THIRD-PARTY-NOTICES
 for tags in mutagensspl mutagensspl,mutagenfanotify; do
-    GOOS=linux GOARCH=amd64 go build -tags "$tags" -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/p/mutagen" ./cmd/mutagen
+    GOOS=linux GOARCH=amd64 go build -tags "mutagencli,$tags" -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/p/mutagen" ./cmd/mutagen
     rm -f "$out/bad/$(basename "$good")"
     python3 -I "$here/pack.py" "$out/bad/$(basename "$good")" mutagen="$out/p/mutagen" mutagen-agents.tar.gz="$out/p/mutagen-agents.tar.gz" THIRD-PARTY-NOTICES="$out/p/THIRD-PARTY-NOTICES"
     if "$here/check.sh" "$out/bad/$(basename "$good")" 2>"$out/said"; then die "a program with $tags went through"; fi
@@ -37,9 +37,9 @@ for tags in mutagensspl mutagensspl,mutagenfanotify; do
     echo "ok   refused: a real program built with $tags"
 done
 
-# What a Mac program built on Linux would be: it starts, and it does not see changes.
+# What a Mac program built on Linux would be: it does not see changes.
 mac=$out/bad/$(basename "$good" x86_64-unknown-linux-musl.tar.gz)aarch64-apple-darwin.tar.gz
-(cd "$out/good/src" && GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/p/mutagen" ./cmd/mutagen)
+(cd "$out/good/src" && GOOS=darwin GOARCH=arm64 go build -tags mutagencli -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/p/mutagen" ./cmd/mutagen)
 python3 -I "$here/pack.py" "$mac" mutagen="$out/p/mutagen" mutagen-agents.tar.gz="$out/p/mutagen-agents.tar.gz" THIRD-PARTY-NOTICES="$out/p/THIRD-PARTY-NOTICES"
 if "$here/check.sh" "$mac" 2>"$out/said"; then die "a Mac program without FSEvents went through"; fi
 grep -q 'cannot watch files on a Mac' "$out/said" || die "the missing FSEvents was not seen"

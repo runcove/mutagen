@@ -12,10 +12,13 @@ def report(what, good, why=""):
 
 
 def archives(checker, t, version):
+    def tag(main):
+        return b"build\t-tags=" + {b"mutagen": b"mutagencli", b"mutagen-agent": b"mutagenagent"}[main] + b"\n"
+
     def program(main, system, cpu, more=b"", cgo=False):
         watch = b"dep\tgithub.com/fsnotify/fsevents\tv0.2.0\th1:x\n" if cgo else b""
         return (b"\x00github.com/mutagen-io/mutagen/pkg/x\x00path\tgithub.com/mutagen-io/mutagen/cmd/" + main + b"\nmod\tm\t(devel)\ndep\texample.org/a\tv1.2.3\th1:x\n" + watch
-                + b"build\t-trimpath=true\nbuild\tCGO_ENABLED=" + (b"1" if cgo else b"0") + b"\nbuild\tGOARCH=" + cpu + b"\nbuild\tGOOS=" + system + b"\n" + more)
+                + b"build\t-trimpath=true\nbuild\tCGO_ENABLED=" + (b"1" if cgo else b"0") + b"\nbuild\tGOARCH=" + cpu + b"\nbuild\tGOOS=" + system + b"\n" + tag(main) * 2 + more)  # real programs have them twice
 
     rule = "=" * 78
     parts = ["Mutagen, built for cove (u)", "MIT", "Go and its standard library (u)", "BSD", "example.org/a v1.2.3", "MIT", "github.com/fsnotify/fsevents v0.2.0", "BSD"]
@@ -50,6 +53,10 @@ def archives(checker, t, version):
     for where, p in (("program", mac), ("amd", amd), ("arm", arm)):
         expect(f"SSPL code in {where}", archive(**{where: p + b"github.com/mutagen-io/mutagen/sspl/pkg/y"}), "SSPL folder")
         expect(f"an SSPL tag in {where}", archive(**{where: p + b"build\t-tags=a,mutagensspl\n"}), "SSPL tag")
+        expect(f"no tag in {where}", archive(**{where: p.replace(tag(b"mutagen" if where == "program" else b"mutagen-agent"), b"")}), "is not built with the tag")
+        own, other = (b"mutagencli", b"mutagenagent") if where == "program" else (b"mutagenagent", b"mutagencli")
+        expect(f"the other program's tag in {where}", archive(**{where: p.replace(b"-tags=" + own, b"-tags=" + other)}), "is not built with the tag")
+        expect(f"one tag more in {where}", archive(**{where: re.sub(rb"(build\t-tags=[a-z]+)", rb"\1,other", p)}), "is not built with the tag")
     expect("another program", archive(program=b"#!/bin/sh"), "is not a program of Mutagen")
     expect("a program for another system", archive(program=program(b"mutagen", b"linux", b"arm64")), "is not built for darwin")
     expect("the VM's halves exchanged", archive(amd=arm, arm=amd), "is not built for linux on amd64")
@@ -75,7 +82,7 @@ READ = {"contents": "read"}
 FOLLOW = {"contents": "write"}
 RIGHTS = {
     "cove-test.yml": {"test": READ},
-    "cove-build.yml": {"mac": READ, "pack": READ},
+    "cove-build.yml": {"mac": READ, "pack": READ, "start": READ},
     "cove-scripts.yml": {"pin": READ | {"actions": "read"}, "scripts": READ},
     "cove-follow.yml": {"find": READ, "test": READ, "build": READ, "propose": {"contents": "write"}, "summary": READ},
     "cove-takeover.yml": {"newest": FOLLOW, "version": FOLLOW, "awake": {"actions": "write"}},
@@ -104,6 +111,20 @@ def workflows(folder):
             problems.append("a secret or a cache")
         if file == "cove-scripts.yml" and (w[True]["pull_request"] != {"branches": ["master"]} or any({"if", "name", "needs"} & set(j) for j in w["jobs"].values())):
             problems.append("a required check might not start, or has another name")
+        if file == "cove-build.yml":
+            start = w["jobs"]["start"]
+            if start["needs"] != "pack" or start["if"] != "inputs.copy != 'second'" or "outputs" in start or any("upload" in str(s) for s in start["steps"]):
+                problems.append("start does not start the finished files, or hands something on")
+            if any("start.sh" in str(j) for n, j in w["jobs"].items() if n != "start"):
+                problems.append("a job that makes files runs upstream's code")
+        # `start` is left out for the second build only. So what is published is the first one's files, and those were started.
+        copies = {n: j["with"]["copy"] for n, j in w["jobs"].items() if j.get("uses", "").endswith("/cove-build.yml")}
+        if copies != {"cove-release.yml": {"first": "first", "second": "second"}, "cove-follow.yml": {"build": "only"}}.get(file, {}):
+            problems.append("a build has another name, so its programs might not be started")
+        if file == "cove-release.yml" and [s["with"]["name"] for s in w["jobs"]["publish"]["steps"] if "download-artifact" in s.get("uses", "")] != ["programs-first"]:
+            problems.append("publish takes other files than those that were started")
+        if file == "cove-build.yml" and w["jobs"]["start"].get("strategy", {}).get("matrix") != {"machine": ["macos-15", "ubuntu-24.04", "ubuntu-24.04-arm"]}:
+            problems.append("the programs are not started on every kind of machine")
         for name, job in w["jobs"].items():
             if (file, name) in BEFORE and (set(job["needs"]) != BEFORE[file, name] or "if" in job):
                 problems.append(f"{name} does not wait for everything")
@@ -121,7 +142,7 @@ def workflows(folder):
                     problems.append(f"{name} uses {step['uses']}, not pinned to a commit")
                 if step.get("uses", "").startswith("actions/checkout@") and (file, name) != ("cove-follow.yml", "propose") and step.get("with", {}).get("persist-credentials") is not False:
                     problems.append(f"{name} leaves its token on the disk")
-                if writes and re.search(r"cove/(source|test|build|sums)\.sh", step.get("run", "")):
+                if writes and re.search(r"cove/(source|test|build|sums|start)\.sh", step.get("run", "")):
                     problems.append(f"{name} can write and handles upstream's code")
         report(f"workflows: {file} has the rights it should and no other", not problems, "; ".join(problems))
 

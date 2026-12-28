@@ -16,13 +16,14 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 | `cove/source.sh`, `sums.sh` | fetch that commit, change the one line; compare its modules with Go's checksum database |
 | `cove/test.sh`, `overlay/` | upstream's tests, and ours of what Cove relies on |
 | `cove/build.sh`, `pack.py`, `notices.py` | the programs, the archives, the licence texts |
-| `cove/check.sh` | looks at the finished files: nothing under the SSPL, every licence text there, Mac programs that can watch files |
+| `cove/check.sh` | looks at the finished files: nothing under the SSPL, every licence text there, Mac programs that can watch files, the build tag without which none starts |
+| `cove/start.sh` | starts the finished programs, in a job of its own on Linux and on a Mac |
 | `cove/takeover.sh`, `release.sh` | follow upstream, publish |
 | `cove/selftest.sh`, `selftest-real.sh` | tests of all these; the second one downloads and builds |
 
 ## Each day
 
-The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests and builds and checks every file. If all is green, it pushes a branch that changes `cove/pin` only: `follow-upstream-newest` or `follow-upstream-version`. If not, the run is red, its summary says for which commit and what failed, and the branch stays as it was. **It opens no pull request and never changes `master`: persons do both.**
+The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests, builds and checks every file, and starts the programs. If all is green, it pushes a branch that changes `cove/pin` only: `follow-upstream-newest` or `follow-upstream-version`. If not, the run is red, its summary says for which commit and what failed, and the branch stays as it was. **It opens no pull request and never changes `master`: persons do both.**
 
 **To open the pull request:** the green run's summary has a link with title and text filled in, and the same as a command. When a later run moves the branch on, an open pull request moves with it, but its checks don't start, because GitHub starts none for a workflow's push: close it and open it again.
 
@@ -47,7 +48,7 @@ When it stops:
 - **Something newer than upstream's last version:** run the workflow *Release* by hand with a commit of `master`. It publishes the `COMMIT` in that commit's `cove/pin`, with the first digits of it in the name.
 - **The same code built differently** (another Go, another flag): raise `BUILD` in `cove/pin`.
 
-Everything is tested again and built twice on separate machines; different bytes stop the release. The tag comes last, so a release that stops leaves none. A published version is never replaced. Our tags are named `cove-v…`, never like upstream's. The Mac programs are not signed by anybody: that happens later, elsewhere, and changes their checksum.
+Everything is tested again and built twice on separate machines; different bytes stop the release. The tag comes last, so a release that stops leaves none. A published version is never replaced. Our tags are named `cove-v…`, never like upstream's. The Mac programs need macOS 13, as their Go does. They are not signed by anybody: that happens later, elsewhere, and changes their checksum.
 
 To check a file: `sha256sum -c SHA256SUMS --ignore-missing`, and `gh attestation verify <file> --repo runcove/mutagen --signer-workflow runcove/mutagen/.github/workflows/cove-release.yml`. The last part says which workflow has to have made it; without it, any workflow here would do.
 
@@ -59,7 +60,7 @@ Actions → *Follow upstream* → *Disable workflow*, and the same for *Release*
 
 Somebody who can push to Mutagen could put bad code there. What they get here:
 
-- It is **run** on a throw-away machine of GitHub's, in a job with no secret and a token that can only read this public repository. Nothing that job makes is used.
+- It is **run** on a throw-away machine of GitHub's, in jobs with no secret and a token that can only read this public repository: the tests, and the start of the finished programs. Nothing those jobs make is used.
 - It is **compiled** in other jobs, which never start it.
 - It is **proposed**, if the tests are green. Green does not mean harmless: a person has to read the change. That is the one place where bad code can be stopped by looking.
 - It is **published** only after somebody merged it.
