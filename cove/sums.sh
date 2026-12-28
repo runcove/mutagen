@@ -4,7 +4,7 @@
 # Go asks that database only about modules missing from go.sum, and go.sum is upstream's. So we ask about all of them.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-[ $# = 1 ] && [ -f "$1/go.sum" ] || die "usage: sums.sh <source>"
+if [ $# != 1 ] || [ ! -f "$1/go.sum" ]; then die "usage: sums.sh <source>"; fi
 go_settings
 t=$(mktemp -d) && [ -d "$t" ] || exit 1
 trap 'rm -rf "$t"' EXIT
