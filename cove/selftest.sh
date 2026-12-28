@@ -234,7 +234,8 @@ made() { # <line of the program> <line of the VM's half>: archives for every mac
     (cd "$t/made/files" && for a in cove-folder-*; do sha256sum "$a" 2>/dev/null || shasum -a 256 "$a"; done >SHA256SUMS); made=$( (sha256sum "$t/made/files/SHA256SUMS" 2>/dev/null || shasum -a 256 "$t/made/files/SHA256SUMS") | cut -d' ' -f1)
 }
 good='echo 0.19.0-cove1'
-sync='case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") for a in 1 2 3 4 5 6 7 8 9; do cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done >/dev/null 2>&1 & ;; esac'
+# It stops when it is told to, as the real one does: otherwise it still copies while start.sh cleans up.
+sync='d=$MUTAGEN_DATA_DIRECTORY; case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") (for a in 1 2 3 4 5 6 7 8 9; do [ ! -f "$d/stop" ] || break; cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done; touch "$d/stopped") >/dev/null 2>&1 & ;; "daemon stop") touch "$d/stop"; for a in 1 2 3 4 5 6 7 8 9; do [ ! -f "$d/stopped" ] || break; sleep 1; done ;; esac'
 made "$sync" "$good"; says "programs that start" "keeps two folders the same" "$c/start.sh" "$t/made/files" "$made"
 refuses "other files than were built" "not the files that were built" "$c/start.sh" "$t/made/files" "${made//[0-9]/a}"
 made 'echo "panic: executable built with without correct tag" >&2; exit 2' "$good"; refuses "a program that does not start" "does not start: panic" "$c/start.sh" "$t/made/files" "$made"
