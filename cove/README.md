@@ -8,7 +8,7 @@
 
 Our own files are under the MIT licence, as Mutagen is ([`LICENSE`](../LICENSE)).
 
-Ours are this folder, `.github/workflows/` and `.github/README.md`; upstream's own workflow is removed. The rest of the branch `master` is Mutagen's code as it was when this fork was made. **It is not kept up to date and nothing is built from it:** `cove/pin` names upstream's commit, and each build fetches exactly that one. So upstream's changes never have to be merged here, and its workflows never come here.
+Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/README.md`; upstream's own workflow is removed. The rest of the branch `master` is Mutagen's code as it was when this fork was made. **It is not kept up to date and nothing is built from it:** `cove/pin` names upstream's commit, and each build fetches exactly that one. So upstream's changes never have to be merged here, and its workflows never come here.
 
 | | |
 |---|---|
