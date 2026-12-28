@@ -83,7 +83,7 @@ fi
 # In these files upstream says that a method is only in its SSPL part. Ours have it, and take their place. Each was read as it is at
 # the sum in `replaced`: what upstream changes there since, a person reads before ours go in.
 while read -r sum f; do
-    [ -f "$f" ] && [ "$(sha256 "$f")" = "$sum" ] || die "upstream changed or removed a file that ours takes the place of: $f"
+    if [ ! -f "$f" ] || [ "$(sha256 "$f")" != "$sum" ]; then die "upstream changed or removed a file that ours takes the place of: $f"; fi
     [ -f "$here/overlay/$f" ] || die "there is no file of ours for $f"
     rm "$f"
 done <"$here/replaced"
