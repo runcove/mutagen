@@ -90,9 +90,11 @@ not_green() {
 
 # The newest daily run is green, all of it, and it tested this commit: the name of its job `propose` ends with it.
 # This asks GitHub, and not the branch: whoever can push there could write anything into it.
+# Only a run that the clock or a person of ours started counts. GitHub also lists the runs of a pull request from somebody's fork
+# here, under the name of the fork's branch, and such a pull request brings its own copy of the workflow.
 newest_run_tested() { # <newest|version> <commit>
     local run id state jobs
-    run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cove-takeover.yml/runs?branch=master&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status)-\(.conclusion)"') || die "cannot ask for the newest run of Follow upstream"
+    run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cove-takeover.yml/runs?branch=master&per_page=100" --jq '[.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and .head_repository.full_name == env.GITHUB_REPOSITORY)][0] | "\(.id) \(.status)-\(.conclusion)"') || die "cannot ask for the newest run of Follow upstream"
     read -r id state <<<"$run"
     [[ $id =~ ^[0-9]+$ ]] || die "there is no run of Follow upstream"
     [ "$state" = completed-success ] || die "the newest run of Follow upstream is not green, or not finished: $OURS/actions/runs/$id"

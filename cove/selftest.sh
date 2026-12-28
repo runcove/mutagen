@@ -100,7 +100,7 @@ sed -n '/^```sh$/,/^```$/p' "$t/summary" | sed '1d;$d' >"$t/command"; bash "$t/c
 says "   and a command that opens it" "pr create --repo o/r --base master --head follow-upstream-newest --title Follow upstream's default branch --body-file -" cat "$t/gh.log"
 says "   with a text that names the run which is its proof" "in https://example.org/o/r/actions/runs/1:" cat "$t/body"
 says "   as its commit does" "Run: https://example.org/o/r/actions/runs/1" ours log -1 --format=%B follow-upstream-newest
-same "   and it asked GitHub for nothing itself" "$(wc -l <"$t/gh.log")" 1
+same "   and it asked GitHub for nothing itself" "$(grep -c "" "$t/gh.log")" 1
 same "   its branch has that commit" "$(pinned follow-upstream-newest COMMIT)" "$second"
 same "   and one line of one file changed, nothing of upstream's was pushed" "$(ours diff --numstat master follow-upstream-newest)" "$(printf '1\t1\tcove/pin')"
 same "   and master has not moved" "$(main)" "$begun"
@@ -183,8 +183,9 @@ echo "A pull request that changes pin"
 refuses "upstream has moved the tag of its version" "not the commit of upstream's tag" "$c/takeover.sh" pin
 git -C "$up" tag -f v0.19.0 "$v19" >/dev/null
 under=$(git -C "$work" rev-parse HEAD^1) # master before the version was merged
+run_with() { printf '{"id": %s, "event": "%s", "head_repository": {"full_name": "%s"}, "status": "%s", "conclusion": %s}' "$@"; } # <id> <event> <repository> <status> <conclusion>
 latest() { # <status> <conclusion> <job> <its conclusion>: the newest daily run
-    printf '{"workflow_runs": [{"id": 8, "status": "%s", "conclusion": %s}]}' "$1" "$2" >"$t/runs.json"
+    printf '{"workflow_runs": [%s]}' "$(run_with 8 schedule o/r "$1" "$2")" >"$t/runs.json"
     printf '{"jobs": [{"name": "version / find", "conclusion": "success"}, {"name": "%s", "conclusion": "%s"}]}' "$3" "$4" >"$t/jobs.json"
 }
 latest completed '"success"' "version / propose $v19" success; : >"$t/summary"
@@ -195,6 +196,11 @@ latest in_progress null "version / propose $v19" success; refuses "the newest ru
 latest completed '"success"' "version / propose $second" success; refuses "it is green for another commit" "did not test this commit" "$c/takeover.sh" pin "$under"
 latest completed '"success"' "newest / propose $v19" success; refuses "it is green for that commit, but not as a version" "did not test this commit" "$c/takeover.sh" pin "$under"
 latest completed '"success"' "version / propose $v19" skipped; refuses "its job was skipped" "did not test this commit" "$c/takeover.sh" pin "$under"
+latest completed '"success"' "version / propose $v19" success
+printf '{"workflow_runs": [%s]}' "$(run_with 8 workflow_dispatch o/r completed '"success"')" >"$t/runs.json"; runs "a person started it" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s]}' "$(run_with 8 pull_request o/r completed '"success"')" >"$t/runs.json"; refuses "it is the run of a pull request" "there is no run" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s]}' "$(run_with 8 schedule x/r completed '"success"')" >"$t/runs.json"; refuses "it is the run of somebody's fork" "there is no run" "$c/takeover.sh" pin "$under"
+printf '{"workflow_runs": [%s, %s]}' "$(run_with 9 pull_request x/r completed '"success"')" "$(run_with 8 schedule o/r completed '"failure"')" >"$t/runs.json"; refuses "a fork's green run above our red one" "actions/runs/8" "$c/takeover.sh" pin "$under"
 echo '{"workflow_runs": []}' >"$t/runs.json"; refuses "there is no run" "there is no run" "$c/takeover.sh" pin "$under"
 runs "a pull request that leaves pin alone needs none" "$c/takeover.sh" pin HEAD
 sed "s/^COMMIT=.*/COMMIT=$first/" "$c/pin" >"$t/pin"; cp "$t/pin" "$c/pin"
@@ -216,7 +222,7 @@ try "a commit that is not in upstream's default branch" "not in upstream's defau
 
 echo "A machine without go on its PATH, as GitHub's Macs are"
 mkdir -p "$t/go25/bin" "$t/go27/bin" "$t/none"; printf '#!/bin/sh\n' | tee "$t/go25/bin/go" >"$t/go27/bin/go"; chmod +x "$t"/go2?/bin/go
-bare() { env -u GOROOT_1_25_ARM64 -u GOROOT_1_27_ARM64 "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"; }
+bare() { (unset "${!GOROOT_1_@}"; env "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"); } # a runner may have such variables of its own
 says "the oldest of its Go folders is used" "$t/go25/bin/go" bare GOROOT_1_27_ARM64="$t/go27" GOROOT_1_25_ARM64="$t/go25"
 
 echo "The release"
