@@ -265,6 +265,11 @@ echo x >"$f/extra"; refuses "one file more" "does not name every file" "$c/relea
 cp "$f/cove-folder-0.19.0-cove1-aarch64-apple-darwin.tar.gz" "$t/keep"; echo x >>"$f/cove-folder-0.19.0-cove1-aarch64-apple-darwin.tar.gz"
 refuses "one file exchanged" "not the one that was built" "$c/release.sh" check "$f" cove-v0.19.0-cove1 "$sum" "$sum"
 mv "$t/keep" "$f/cove-folder-0.19.0-cove1-aarch64-apple-darwin.tar.gz"
+before=$(ours rev-parse master); git clone -q "$t/fork.git" "$t/later"
+later() { mkdir -p "$(dirname "$t/later/$1")"; echo x >"$t/later/$1"; git -C "$t/later" add -A; git -C "$t/later" commit -q -m later; ours fetch -q "$t/later" master:master; } # past the hook, as a merge is
+later notes; runs "master went on, but its workflows did not change" "$c/release.sh" check "$f" cove-v0.19.0-cove1 "$sum" "$sum"
+later .github/workflows/new.yml; refuses "a workflow changed on master while the release waited" "run Release again" "$c/release.sh" check "$f" cove-v0.19.0-cove1 "$sum" "$sum"
+ours update-ref refs/heads/master "$before"
 none() { same "   and there is no tag" "$(ours tag)" ""; }
 touch "$t/no-upload"; refuses "GitHub takes no files" "upload failed" "$c/release.sh" publish "$f" cove-v0.19.0-cove1 "$v19"; none; rm "$t/no-upload"
 touch "$t/half"; refuses "GitHub has not all files" "stays a draft" "$c/release.sh" publish "$f" cove-v0.19.0-cove1 "$v19"; none; rm "$t/half"
