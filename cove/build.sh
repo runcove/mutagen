@@ -7,7 +7,8 @@
 #
 # Why a Mac: Mutagen watches a folder there through FSEvents, which needs C code (pkg/filesystem/watching,
 # watch_recursive_darwin_cgo.go). Built without it, Mutagen asks for every file again and again instead.
-# Upstream's scripts/build.go builds its Mac programs on a Mac for the same reason, with the settings used here.
+# Upstream's scripts/build.go builds its Mac programs on a Mac for the same reason, with the settings used here
+# except for the oldest macOS: it names 12, and the Go in pin needs 13.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 usage() { die "usage: build.sh mac|pack <commit> <new directory> [<version>] [mac=<directory>]"; }
@@ -20,8 +21,11 @@ go_settings
 "$here/sums.sh" "$out/src" >&2
 cd "$out/src"
 
+# Upstream's scripts/build.go names a tag for each program. Without it one builds, and ends as soon as it is started.
 compile() { # <package> <to> <os> <cpu>
-    GOOS=$3 GOARCH=$4 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$2" "./cmd/$1"
+    local tag
+    case $1 in mutagen) tag=mutagencli ;; mutagen-agent) tag=mutagenagent ;; *) die "no tag is known for $1" ;; esac
+    GOOS=$3 GOARCH=$4 go build -tags "$tag" -trimpath -buildvcs=false -ldflags='-s -w' -o "$2" "./cmd/$1"
 }
 
 sums() { # the files named here, in this order, in the current directory
@@ -31,7 +35,7 @@ sums() { # the files named here, in this order, in the current directory
 case $what in
 mac)
     [ "$(uname -s)" = Darwin ] || die "the Mac programs are built on a Mac"
-    export CGO_ENABLED=1 CGO_CFLAGS=-mmacosx-version-min=12 CGO_LDFLAGS=-mmacosx-version-min=12
+    export CGO_ENABLED=1 CGO_CFLAGS=-mmacosx-version-min=13 CGO_LDFLAGS=-mmacosx-version-min=13 # the oldest that the Go in pin runs on
     mkdir "$out/files"
     for cpu in amd64 arm64; do compile mutagen "$out/files/darwin_$cpu" darwin $cpu; done
     cd "$out/files"; sums darwin_amd64 darwin_arm64 >"$out/files/SHA256SUMS"

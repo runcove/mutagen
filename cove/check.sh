@@ -3,6 +3,7 @@
 # check.sh [--all] <archive>...: looks at finished archives, as they are published. Needs no Go and starts no program.
 #  - each holds exactly the program, the VM's half for both CPUs and the licence texts;
 #  - no program contains anything of upstream's `sspl/` folder or was built with one of its tags;
+#  - each program has the one build tag it needs to start at all, and no other;
 #  - each program is for the system the archive's name says, and one for a Mac can watch files (FSEvents);
 #  - THIRD-PARTY-NOTICES names Mutagen, Go and every module that is in a program.
 # --all: these are the archives of one version for all four kinds of laptop, with the same VM's half in each.
@@ -16,6 +17,7 @@ TARGETS = {
     "x86_64-unknown-linux-musl": ("linux", "amd64"),
     "aarch64-unknown-linux-musl": ("linux", "arm64"),
 }
+TAGS = {b"mutagen": b"mutagencli", b"mutagen-agent": b"mutagenagent"}
 NAME = re.compile(r"cove-folder-([0-9]+\.[0-9]+\.[0-9]+-cove[0-9]+(?:-[0-9a-f]{12})?)-(.+)\.tar\.gz")
 args = sys.argv[1:]
 archives = [a for a in args if a != "--all"]
@@ -46,6 +48,8 @@ def program(data, name, notices, system, cpu, main):
         bad.append(f"{name}: has code of the SSPL folder in it")
     if re.search(rb"build\t-tags=[^\n]*mutagen(sspl|fanotify)", data):
         bad.append(f"{name}: is built with an SSPL tag")
+    if set(re.findall(rb"build\t-tags=([^\n]*)\n", data)) != {TAGS[main]}:  # Go writes these lines more than once
+        bad.append(f"{name}: is not built with the tag {TAGS[main].decode()} alone, so it would not start or is another program")
     for key, value in ((b"GOOS", system), (b"GOARCH", cpu)):
         if b"build\t" + key + b"=" + value.encode() + b"\n" not in data:
             bad.append(f"{name}: is not built for {system} on {cpu}")

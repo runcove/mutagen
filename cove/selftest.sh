@@ -225,6 +225,23 @@ mkdir -p "$t/go25/bin" "$t/go27/bin" "$t/none"; printf '#!/bin/sh\n' | tee "$t/g
 bare() { (unset "${!GOROOT_1_@}"; env "$@" "$BASH" -c '. "$1/lib.sh"; base=$PATH; PATH=$2; go_settings; go=$(command -v go); PATH=$base; echo "$go"' lib "$c" "$t/none"); } # a runner may have such variables of its own
 says "the oldest of its Go folders is used" "$t/go25/bin/go" bare GOROOT_1_27_ARM64="$t/go27" GOROOT_1_25_ARM64="$t/go25"
 
+echo "Starting the finished programs"
+made() { # <line of the program> <line of the VM's half>: archives for every machine, of programs made of shell
+    rm -rf "$t/made"; mkdir -p "$t/made/in" "$t/made/files"
+    printf '#!/bin/bash\n%s\n' "$1" >"$t/made/in/mutagen"; for a in linux_amd64 linux_arm64; do printf '#!/bin/bash\n%s\n' "$2" >"$t/made/in/$a"; done
+    chmod 755 "$t"/made/in/*; tar -czf "$t/made/in/mutagen-agents.tar.gz" -C "$t/made/in" linux_amd64 linux_arm64
+    for a in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do tar -czf "$t/made/files/cove-folder-0.19.0-cove1-$a.tar.gz" -C "$t/made/in" mutagen mutagen-agents.tar.gz; done
+    (cd "$t/made/files" && for a in cove-folder-*; do sha256sum "$a" 2>/dev/null || shasum -a 256 "$a"; done >SHA256SUMS); made=$( (sha256sum "$t/made/files/SHA256SUMS" 2>/dev/null || shasum -a 256 "$t/made/files/SHA256SUMS") | cut -d' ' -f1)
+}
+good='echo 0.19.0-cove1'
+sync='case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") for a in 1 2 3 4 5 6 7 8 9; do cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done >/dev/null 2>&1 & ;; esac'
+made "$sync" "$good"; says "programs that start" "keeps two folders the same" "$c/start.sh" "$t/made/files" "$made"
+refuses "other files than were built" "not the files that were built" "$c/start.sh" "$t/made/files" "${made//[0-9]/a}"
+made 'echo "panic: executable built with without correct tag" >&2; exit 2' "$good"; refuses "a program that does not start" "does not start: panic" "$c/start.sh" "$t/made/files" "$made"
+made 'echo 0.18.0' "$good"; refuses "a program of another version" "does not say it is 0.19.0-cove1" "$c/start.sh" "$t/made/files" "$made"
+made "$good; exit 0" "$good"; sed 's/n < 60/n < 1/' "$c/start.sh" >"$c/start-short.sh"; chmod 755 "$c/start-short.sh"; refuses "a program that keeps nothing the same" "does not keep two folders the same" "$c/start-short.sh" "$t/made/files" "$made"; rm "$c/start-short.sh"
+if [ "$(uname -s)" = Linux ]; then made "$sync" 'exit 1'; refuses "a VM's half that does not start" "the VM's half for linux_" "$c/start.sh" "$t/made/files" "$made"; fi
+
 echo "The release"
 says "the version that was merged" "name=cove-v0.19.0-cove1" "$c/release.sh" plan
 says "   at the commit that was merged, wherever the tag is now" "commit=$v19" "$c/release.sh" plan
