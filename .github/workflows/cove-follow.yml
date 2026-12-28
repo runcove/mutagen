@@ -48,6 +48,23 @@ jobs:
       commit: ${{ needs.find.outputs.commit }}
       upstream: ${{ needs.find.outputs.version }}
       copy: only
+  # Which publicly known weak spots do our programs reach there? For the person who reads the run's summary: a new one stops nothing.
+  # It reads upstream's code. So `propose` doesn't wait for it and gets nothing from it.
+  weak-spots:
+    needs: find
+    if: needs.find.outputs.new == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cove/weak-spots.sh "$COMMIT" "$RUNNER_TEMP/weak-spots" ${VERSION:+"$VERSION"}
+        env:
+          COMMIT: ${{ needs.find.outputs.commit }}
+          VERSION: ${{ needs.find.outputs.version }}
   # The only job that may write to the repository. No token can be limited to one branch: the repository's rules keep this one
   # off master, and the script turns red if any other branch or a tag changed while it ran.
   # It gets the commit's digits and the version's from `find`, and nothing from the jobs that handled upstream's code.
@@ -71,7 +88,7 @@ jobs:
           COUNT: ${{ needs.find.outputs.count }}
   # Not green: the run's summary says for which commit, and which job.
   summary:
-    needs: [find, test, build, propose]
+    needs: [find, test, build, weak-spots, propose]
     if: failure() || cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -85,4 +102,4 @@ jobs:
         env:
           KIND: ${{ inputs.kind }}
           COMMIT_TRIED: ${{ needs.find.outputs.commit }}
-          RESULTS: find=${{ needs.find.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} propose=${{ needs.propose.result }}
+          RESULTS: find=${{ needs.find.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} weak-spots=${{ needs.weak-spots.result }} propose=${{ needs.propose.result }}

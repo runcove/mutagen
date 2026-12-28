@@ -84,7 +84,7 @@ RIGHTS = {
     "cove-test.yml": {"test": READ},
     "cove-build.yml": {"mac": READ, "pack": READ, "start": READ},
     "cove-scripts.yml": {"pin": READ | {"actions": "read"}, "scripts": READ},
-    "cove-follow.yml": {"find": READ, "test": READ, "build": READ, "propose": {"contents": "write"}, "summary": READ},
+    "cove-follow.yml": {"find": READ, "test": READ, "build": READ, "weak-spots": READ, "propose": {"contents": "write"}, "summary": READ},
     "cove-takeover.yml": {"newest": FOLLOW, "version": FOLLOW, "awake": {"actions": "write"}},
     "cove-release.yml": {"plan": READ, "test": READ, "first": READ, "second": READ, "publish": {"contents": "write", "id-token": "write", "attestations": "write"}},
 }
@@ -142,7 +142,7 @@ def workflows(folder):
                     problems.append(f"{name} uses {step['uses']}, not pinned to a commit")
                 if step.get("uses", "").startswith("actions/checkout@") and (file, name) != ("cove-follow.yml", "propose") and step.get("with", {}).get("persist-credentials") is not False:
                     problems.append(f"{name} leaves its token on the disk")
-                if writes and re.search(r"cove/(source|test|build|sums|start)\.sh", step.get("run", "")):
+                if writes and re.search(r"cove/(source|test|build|sums|start|weak-spots)\.sh", step.get("run", "")):
                     problems.append(f"{name} can write and handles upstream's code")
         report(f"workflows: {file} has the rights it should and no other", not problems, "; ".join(problems))
 

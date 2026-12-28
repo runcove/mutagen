@@ -18,6 +18,7 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 | `cove/build.sh`, `pack.py`, `notices.py` | the programs, the archives, the licence texts |
 | `cove/check.sh` | looks at the finished files: nothing under the SSPL, every licence text there, Mac programs that can watch files, the build tag without which none starts |
 | `cove/start.sh` | starts the finished programs, in a job of its own on Linux and on a Mac |
+| `cove/weak-spots.sh`, `known-weak-spots` | asks Go's `govulncheck` for publicly known weak spots; those we know, and why each is acceptable |
 | `cove/takeover.sh`, `release.sh` | follow upstream, publish |
 | `cove/selftest.sh`, `selftest-real.sh` | tests of all these; the second one downloads and builds |
 
@@ -26,6 +27,8 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests, builds and checks every file, and starts the programs. If all is green, it pushes a branch that changes `cove/pin` only: `follow-upstream-newest` or `follow-upstream-version`. If not, the run is red, its summary says for which commit and what failed, and the branch stays as it was. **It opens no pull request and never changes `master`: persons do both.**
 
 **To open the pull request:** the green run's summary has a link with title and text filled in, and the same as a command. When a later run moves the branch on, an open pull request moves with it, but its checks don't start, because GitHub starts none for a workflow's push: close it and open it again.
+
+**Known weak spots:** the same summary says which publicly known weak spots our programs can reach at that commit and `cove/known-weak-spots` does not name yet. A new one turns nothing red and stops no proposal: whoever opens the pull request shows it to the security reviewer. If it is acceptable, add its id and the reason to that file, in a pull request of its own. Ids that are gone are named too, so that they can be taken out. *Could not be checked* means just that, and not that there are none: run the job again. The check looks only at commits that are new, and not at the Mac programs' C part.
 
 **Every pull request has two checks,** `pin` and `scripts`, and `master` can require both. `scripts` tests our scripts. `pin` sees that `cove/pin` has the right form and that upstream really has what it names; and if the commit or the version there is new, that the newest run of *Follow upstream* is finished, all green, and tested exactly that. To merge one:
 
