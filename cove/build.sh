@@ -11,7 +11,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 usage() { die "usage: build.sh mac|pack <commit> <new directory> [<version>] [mac=<directory>]"; }
-[ $# -ge 3 ] && [ ! -e "$3" ] || usage
+if [ $# -lt 3 ] || [ -e "$3" ]; then usage; fi
 what=$1 commit=$2; mkdir -p "$3"; out=$(cd "$3" && pwd); shift 3
 release='' macs=''
 for a in "$@"; do case $a in mac=*) macs=$(cd "${a#mac=}" && pwd) ;; *) release=$a ;; esac; done

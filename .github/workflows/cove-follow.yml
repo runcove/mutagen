@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-# One thing of upstream's to follow: test it, build it, check it, and if all is green propose it in a pull request.
-# If something is red, the run is red, an open pull request says so, and nothing new is proposed. Nothing here changes master.
+# One thing of upstream's to follow: test it, build it, check it, and if all is green push a branch that proposes it.
+# A person opens the pull request: the run's summary has its text. If something is red, the run is red, its summary says what, and
+# nothing new is proposed. Nothing here changes master.
 name: Follow one thing
 on:
   workflow_call:
@@ -51,12 +52,13 @@ jobs:
   # off master, and the script turns red if any other branch or a tag changed while it ran.
   # It gets the commit's digits and the version's from `find`, and nothing from the jobs that handled upstream's code.
   propose:
+    # The check of a pull request finds the commit by this name (takeover.sh pin).
+    name: propose ${{ needs.find.outputs.commit }}
     needs: [find, test, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,26 +69,20 @@ jobs:
           COMMIT: ${{ needs.find.outputs.commit }}
           VERSION: ${{ needs.find.outputs.version }}
           COUNT: ${{ needs.find.outputs.count }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-  red:
+  # Not green: the run's summary says for which commit, and which job.
+  summary:
     needs: [find, test, build, propose]
     if: failure() || cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cove/takeover.sh red "$KIND"
+      - run: cove/takeover.sh summary "$KIND"
         env:
           KIND: ${{ inputs.kind }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT_TRIED: ${{ needs.find.outputs.commit }}
           RESULTS: find=${{ needs.find.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} propose=${{ needs.propose.result }}

@@ -5,7 +5,7 @@
 # The SSPL programs stay in that directory and are never handed on.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-[ $# = 1 ] && [ ! -e "$1" ] || die "usage: selftest-real.sh <new directory>"
+if [ $# != 1 ] || [ -e "$1" ]; then die "usage: selftest-real.sh <new directory>"; fi
 mkdir -p "$1"; out=$(cd "$1" && pwd)
 "$here/build.sh" pack "$COMMIT" "$out/good"
 good=$(echo "$out"/good/files/*-x86_64-unknown-linux-musl.tar.gz)

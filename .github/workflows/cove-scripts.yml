@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-# Tests our own scripts and workflows when somebody changes them.
+# Tests our own scripts and workflows, and what cove/pin names, when somebody changes them.
+# Its two jobs, `pin` and `scripts`, are meant as required checks of master: so they start for every pull request (no `paths:`, no `if:`)
+# and keep their names. One that does not start would block the merge for ever.
 name: Our scripts
 on:
   pull_request:
@@ -8,6 +10,22 @@ on:
     branches: [master]
 permissions: {}
 jobs:
+  # Does upstream really have what pin names, and is the newest daily run green for it? Quick, and fetches no file of upstream's.
+  pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a pull request is checked out merged: HEAD^1 is master without it
+      - run: cove/takeover.sh pin ${PULL:+"HEAD^1"}
+        env:
+          PULL: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
   scripts:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

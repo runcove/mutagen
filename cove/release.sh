@@ -69,7 +69,7 @@ Mutagen, built from [upstream's commit $commit](https://github.com/mutagen-io/mu
 - One archive for each kind of laptop: \`mutagen\`, its half for Linux VMs on both CPUs, and the licence texts of everything in them.
 - **The Mac programs are not signed by anybody.** They are signed later, by a person, elsewhere; a signed one has another checksum than the one here.
 - \`SHA256SUMS\` has the checksum of each file. Two separate machines built the same bytes.
-- Where a file comes from: \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY:-<this repository>}\`.
+- Where a file comes from: \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY:-<this repository>} --signer-workflow ${GITHUB_REPOSITORY:-<this repository>}/.github/workflows/cove-release.yml\`.
 - The recipe is this repository at $recipe; GitHub's "Source code" archives hold only that, not Mutagen.
 
 This is not a release by the Mutagen project. Please do not report problems with it there.
