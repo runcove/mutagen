@@ -41,6 +41,12 @@ plan() {
     output commit "$commit"; output upstream "$upstream"; output name "$name"; output go true
 }
 
+# GitHub refuses a release on a commit whose workflows are not master's of today, and says only "403" after everything else is done.
+same_workflows() {
+    git -C "$root" fetch -q origin master || die "cannot ask for our master"
+    git -C "$root" diff --quiet HEAD FETCH_HEAD -- .github/workflows || die "the workflows on master have changed since this run began, so GitHub would refuse the release: run Release again"
+}
+
 check() {
     local dir=$1 name=$2
     is_name "$name" || die "not a name of ours"
@@ -49,6 +55,7 @@ check() {
     [ "$(sha256 "$dir/SHA256SUMS")" = "$3" ] || die "these are not the files that were built"
     (cd "$dir" && sha256sum --quiet --strict -c SHA256SUMS) || die "a file is not the one that was built"
     [ "$(cd "$dir" && find . -mindepth 1 | cut -c3- | LC_ALL=C sort)" = "$( (sed 's/^[0-9a-f]*  //' "$dir/SHA256SUMS"; echo SHA256SUMS) | LC_ALL=C sort)" ] || die "SHA256SUMS does not name every file"
+    same_workflows
     "$here/check.sh" --all "$dir"/*.tar.gz
     [ -f "$dir/cove-folder-${name#cove-v}-x86_64-unknown-linux-musl.tar.gz" ] || die "the files are of another version"
     unpublished "$name" || die "$name is published already, and a published version is never replaced"

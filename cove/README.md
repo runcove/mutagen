@@ -50,6 +50,7 @@ When it stops:
 - **A version of upstream's:** merge the pull request *Upstream's version …*, from `follow-upstream-version`. That publishes it.
 - **Something newer than upstream's last version:** run the workflow *Release* by hand with a commit of `master`. It publishes the `COMMIT` in that commit's `cove/pin`, with the first digits of it in the name.
 - **The same code built differently** (another Go, another flag): raise `BUILD` in `cove/pin`.
+- **While a release waits for its approval, merge nothing that changes a workflow.** GitHub then refuses to publish it. The run says so before it signs anything; start *Release* again.
 
 Everything is tested again and built twice on separate machines; different bytes stop the release. The tag comes last, so a release that stops leaves none. A published version is never replaced. Our tags are named `cove-v…`, never like upstream's. The Mac programs need macOS 13, as their Go does. They are not signed by anybody: that happens later, elsewhere, and changes their checksum.
 
