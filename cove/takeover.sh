@@ -84,6 +84,10 @@ not_green() {
         echo "|---|---|"
         for r in $RESULTS; do echo "| ${r%%=*} | ${r#*=} |"; done
         echo
+        if [[ " $RESULTS " == *" propose=success "* ]]; then
+            echo "**The branch \`follow-upstream-$1\` has this commit:** its tests and builds were green. Only another job did not end well. Run that one again before you merge: the check \`pin\` asks for a run that is all green."
+            return
+        fi
         echo "**If there is a branch \`follow-upstream-$1\`, it does not show this.** Unless \`propose\` is what failed, it still holds an older commit that was green. Merge nothing from it before it is known why this run is not green."
     } | summary
 }

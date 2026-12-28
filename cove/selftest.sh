@@ -234,7 +234,8 @@ made() { # <line of the program> <line of the VM's half>: archives for every mac
     (cd "$t/made/files" && for a in cove-folder-*; do sha256sum "$a" 2>/dev/null || shasum -a 256 "$a"; done >SHA256SUMS); made=$( (sha256sum "$t/made/files/SHA256SUMS" 2>/dev/null || shasum -a 256 "$t/made/files/SHA256SUMS") | cut -d' ' -f1)
 }
 good='echo 0.19.0-cove1'
-sync='case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") for a in 1 2 3 4 5 6 7 8 9; do cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done >/dev/null 2>&1 & ;; esac'
+# It stops when it is told to, as the real one does: otherwise it still copies while start.sh cleans up.
+sync='d=$MUTAGEN_DATA_DIRECTORY; case "$1 $2" in version*) echo 0.19.0-cove1 ;; "sync create") (for a in 1 2 3 4 5 6 7 8 9; do [ ! -f "$d/stop" ] || break; cp -n "$4"/* "$5"/; cp -n "$5"/* "$4"/; sleep 1; done; touch "$d/stopped") >/dev/null 2>&1 & ;; "daemon stop") touch "$d/stop"; for a in 1 2 3 4 5 6 7 8 9; do [ ! -f "$d/stopped" ] || break; sleep 1; done ;; esac'
 made "$sync" "$good"; says "programs that start" "keeps two folders the same" "$c/start.sh" "$t/made/files" "$made"
 refuses "other files than were built" "not the files that were built" "$c/start.sh" "$t/made/files" "${made//[0-9]/a}"
 made 'echo "panic: executable built with without correct tag" >&2; exit 2' "$good"; refuses "a program that does not start" "does not start: panic" "$c/start.sh" "$t/made/files" "$made"
@@ -282,7 +283,49 @@ says "   and that the branch does not show it" "it still holds an older commit" 
 cancelled() { : >"$GITHUB_STEP_SUMMARY"; RESULTS="find=success test=$1 build=cancelled propose=skipped" "$c/takeover.sh" summary newest; cat "$GITHUB_STEP_SUMMARY"; }
 says "a job that only was cancelled: start it again" "Start the run again" cancelled success
 says "   but with a red one beside it, it is red" "## Red" cancelled failure
+pushed() { : >"$GITHUB_STEP_SUMMARY"; COMMIT_TRIED=$third RESULTS="find=success test=success build=success weak-spots=failure propose=success" "$c/takeover.sh" summary newest; cat "$GITHUB_STEP_SUMMARY"; }
+says "only the weak spots' job was red: the branch has the commit" "has this commit" pushed
+says "   and that job is named" "| weak-spots | failure |" pushed
 refuses "results with something else in them" "something else" env RESULTS='test=$(touch pwned)' "$c/takeover.sh" summary newest
+
+echo "Known weak spots"
+cat >"$t/bin/govulncheck" <<TOOL
+#!/bin/sh
+cat "$t/answer"
+[ ! -e "$t/no-answer" ] || { echo "no::answer from the database" >&2; exit 1; } # the real one fails in the middle too
+TOOL
+chmod +x "$t/bin/govulncheck"
+hit() { printf '{"finding": {"osv": "%s", "fixed_version": "%s", "trace": [{"module": "%s", "version": "v1.0.0"%s}]}}\n' "$1" "${2-v1.2.3}" "${3-example.org/a}" "${4-, \"function\": \"F\"}"; }
+spots() { # the tool's hits come from stdin
+    { echo '{"config": {"scan_level": "symbol"}}'; cat; } >"$t/answer"
+    seen
+}
+seen() { rm -rf "$t/spots"; : >"$t/summary"; COVE_GOVULNCHECK=$t/bin/govulncheck "$c/weak-spots.sh" "$first" "$t/spots" >"$t/spots.log" 2>&1 || return 1; cat "$t/summary"; }
+lacks() { if grep -qF -- "$2" "$t/out"; then bad "$1"; else ok "$1"; fi; } # what the case before it printed
+: >"$t/hits"; says "our own list can be read" "None new." spots <"$t/hits"
+printf '# ours\nGO-2020-0001 a reason\nGO-2020-0002 another\n' >"$c/known-weak-spots"
+{ hit GO-2020-0001; hit GO-2020-0002; } >"$t/both"
+says "only known ones" "None new." spots <"$t/both"
+lacks "   and none is gone" "gone"
+{ cat "$t/both"; hit GO-2020-0003 v1.2.3 example.org/new; } >"$t/hits"
+says "a new one: its id, link, library and fixed version" '| [GO-2020-0003](https://pkg.go.dev/vuln/GO-2020-0003) | `example.org/new` | v1.2.3 |' spots <"$t/hits"
+lacks "   and it does not say there is none" "None new"
+lacks "   and the known ones are not in the table" "[GO-2020-0001]"
+{ cat "$t/both"; hit GO-2020-0004 v1.2.3 example.org/a ''; } >"$t/hits"
+says "one in a module, that our programs don't reach" "None new." spots <"$t/hits"
+hit GO-2020-0001 >"$t/hits"; says "a known one is gone" "gone here: GO-2020-0002." spots <"$t/hits"
+{ cat "$t/both"; hit 'GO-2020-0005<img src=x>'; } >"$t/hits"
+says "an id with markup in it" "has no Go id" spots <"$t/hits"
+lacks "   does not reach the summary" "<img"
+lacks "   and it does not say there is none" "None new"
+{ cat "$t/both"; hit GO-2020-0006 'v1.2.3<img src=x>' 'example.org/<img src=x>'; } >"$t/hits"
+says "a library and a version with markup in them" "| see the link | see the link |" spots <"$t/hits"
+lacks "   do not reach the summary" "<img"
+touch "$t/no-answer"; says "the tool fails" "could not be checked" spots <"$t/both"; rm "$t/no-answer"
+lacks "   and it does not say there is none" "None new"
+cp "$t/spots.log" "$t/out"; lacks "   and the log has no sign that a runner takes for a command" "no::answer"
+: >"$t/answer"; says "the tool says nothing" "could not be checked" seen
+echo 'GO-2020-0001' >"$c/known-weak-spots"; says "a line of our list without a reason" "could not be checked" spots <"$t/both"
 
 echo "The workflows"
 if [ -d "$here/../.github/workflows" ]; then python3 "$here/selftest.py" workflows "$here/../.github/workflows" || failed=1; fi

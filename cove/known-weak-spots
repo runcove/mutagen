@@ -1,0 +1,11 @@
+# Publicly known weak spots in what our programs can reach, and why each is acceptable. Read by weak-spots.sh.
+# A line: its Go id, a space, the reason. What an id means: https://pkg.go.dev/vuln/<id>
+GO-2026-5970 needs a file name with invalid characters, and Mutagen sorts those out before
+GO-2026-6061 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6348 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6443 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6603 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6611 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6612 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-6617 only the same person on the same computer reaches it, over a socket nobody else may open
+GO-2026-7052 only the same person on the same computer reaches it, over a socket nobody else may open
