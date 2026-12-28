@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # selftest.sh: our own scripts refuse what they must, and the workflows have only the rights they should.
-# Against made-up repositories in a temporary folder. Needs git, python3 with yaml, and Go for two of the cases.
+# Against made-up repositories in a temporary folder. Needs git, jq, python3 with yaml, and Go for two of the cases.
 # shellcheck disable=SC2016 # texts with $ and ` that must stay as they are
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,6 +10,7 @@ trap 'rm -rf "$t"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
 unset GITHUB_OUTPUT
+export GITHUB_SERVER_URL=https://example.org GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 GITHUB_STEP_SUMMARY=$t/summary
 failed=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; sed 's/^/       /' "$t/out"; failed=1; }
@@ -39,12 +40,14 @@ git init -q -b master "$work"
 cp -R "$here" "$work/cove"; rm -rf "$work/cove/overlay"
 mkdir -p "$work/cove/overlay/pkg/synchronization/endpoint/local"
 printf 'package local\n\nimport "testing"\n\nfunc TestBorderHere(t *testing.T) {}\n' >"$work/cove/overlay/pkg/synchronization/endpoint/local/border_test.go"
-sed -i.bak "s/^COMMIT=.*/COMMIT=$first/" "$work/cove/pin"; rm "$work/cove/pin.bak"
+# Whatever our own pin says today, these tests begin at the same place.
+sed -i.bak -e "s/^COMMIT=.*/COMMIT=$first/" -e 's/^VERSION=.*/VERSION=/' -e 's/^VERSION_COMMIT=.*/VERSION_COMMIT=/' -e 's/^BUILD=.*/BUILD=1/' -e 's/^FIRST=.*/FIRST=0.19.0/' "$work/cove/pin"; rm "$work/cove/pin.bak"
 git -C "$work" add -A; git -C "$work" commit -q -m ours
 git clone -q --bare "$work" "$t/fork.git"
 git -C "$work" remote add origin "$t/fork.git"
 printf '#!/bin/sh\nwhile read -r old new ref; do\n  git diff --name-only "$old" "$new" | grep "^.github/workflows" && exit 1\ndone\nexit 0\n' >"$t/fork.git/hooks/pre-receive"
-chmod +x "$t/fork.git/hooks/pre-receive"
+printf '#!/bin/sh\n[ ! -e "%s/stray" ] || git tag stray master\n' "$t" >"$t/fork.git/hooks/post-receive"
+chmod +x "$t/fork.git/hooks/pre-receive" "$t/fork.git/hooks/post-receive"
 export COVE_UPSTREAM=$up
 c=$work/cove
 main() { git -C "$t/fork.git" rev-parse master; }
@@ -54,9 +57,13 @@ mkdir "$t/bin"
 cat >"$t/bin/gh" <<GH
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$t/gh.log"
+if [ "\$1" = api ]; then
+    for last; do :; done
+    case "\$*" in *cove-takeover.yml/runs*) jq -r "\$last" "$t/runs.json" ;; *actions/runs/8/jobs*) jq -r "\$last" "$t/jobs.json" ;; *) exit 1 ;; esac
+    exit
+fi
 case "\$1 \$2" in
-"pr list") cat "$t/number" 2>/dev/null || true ;;
-"pr edit") [ ! -e "$t/stray" ] || git -C "$t/fork.git" tag stray master ;;
+"pr create") cat >"$t/body" ;;
 "release create") [ ! -e "$t/no-upload" ] || { echo "upload failed"; exit 1; }; touch "$t/draft" ;;
 "release delete") rm "$t/draft" ;;
 "release view")
@@ -83,24 +90,31 @@ chain() { # newest | version
 }
 ours() { git -C "$t/fork.git" "$@"; }
 pinned() { ours show "$1:cove/pin" | sed -n "s/^$2=//p"; }
-export RUN_URL=https://example.org/run
 begun=$(main)
 echo 'on: [push, schedule]' >"$up/.github/workflows/ci.yml"; echo 'on: push' >"$up/.github/workflows/new.yml"
 second=$(commit "upstream changes its own workflows")
 runs "upstream changes its workflows: a green take-over is proposed all the same" chain newest
-same "   in a pull request" "$(grep -c '^pr create .*follow-upstream-newest' "$t/gh.log")" 1
-says "   that names the run which is its proof" "in https://example.org/run" cat "$t/gh.log"
+says "   its summary has a link that fills in the pull request" "https://example.org/o/r/compare/master...follow-upstream-newest?quick_pull=1&title=Follow+upstream%27s+default+branch&body=Upstream%27s" cat "$t/summary"
+# The command in the summary, run as somebody would who copies it.
+sed -n '/^```sh$/,/^```$/p' "$t/summary" | sed '1d;$d' >"$t/command"; bash "$t/command"
+says "   and a command that opens it" "pr create --repo o/r --base master --head follow-upstream-newest --title Follow upstream's default branch --body-file -" cat "$t/gh.log"
+says "   with a text that names the run which is its proof" "in https://example.org/o/r/actions/runs/1:" cat "$t/body"
+says "   as its commit does" "Run: https://example.org/o/r/actions/runs/1" ours log -1 --format=%B follow-upstream-newest
+same "   and it asked GitHub for nothing itself" "$(wc -l <"$t/gh.log")" 1
 same "   its branch has that commit" "$(pinned follow-upstream-newest COMMIT)" "$second"
 same "   and one line of one file changed, nothing of upstream's was pushed" "$(ours diff --numstat master follow-upstream-newest)" "$(printf '1\t1\tcove/pin')"
 same "   and master has not moved" "$(main)" "$begun"
-echo 5 >"$t/number"; tip=$(ours rev-parse follow-upstream-newest)
+tip=$(ours rev-parse follow-upstream-newest)
 says "the next day, the same: the branch stays" "up to date" chain newest
-same "   and the pull request is updated, not opened again" "$(grep -c '^pr edit 5' "$t/gh.log") $(grep -c '^pr create' "$t/gh.log")" "1 1"
 same "   really" "$(ours rev-parse follow-upstream-newest)" "$tip"
-touch "$t/stray"; refuses "a tag appears while it proposes" "or a tag changed" chain newest; rm "$t/stray"; ours tag -d stray >/dev/null
+git clone -q -b follow-upstream-newest "$t/fork.git" "$t/other"
+git -C "$t/other" commit -q --allow-empty -m "somebody starts the checks again"; git -C "$t/other" push -q origin follow-upstream-newest
+GITHUB_RUN_ID=2 runs "somebody pushed a commit without a change: the branch names a run again" chain newest
+says "   the newest one" "Run: https://example.org/o/r/actions/runs/2" ours log -1 --format=%B follow-upstream-newest
 
 echo x >"$up/more"; third=$(commit "one more")
-git clone -q -b follow-upstream-newest "$t/fork.git" "$t/other"; echo bad >"$t/other/cove/lib.sh"; git -C "$t/other" commit -qam "somebody else's change"; git -C "$t/other" push -q origin follow-upstream-newest
+touch "$t/stray"; refuses "a tag appears while it proposes" "or a tag changed" chain newest; rm "$t/stray"; ours tag -d stray >/dev/null
+git -C "$t/other" pull -q; echo bad >"$t/other/cove/lib.sh"; git -C "$t/other" commit -qam "somebody else's change"; git -C "$t/other" push -q origin follow-upstream-newest
 runs "upstream moves on, and somebody pushed to the branch" chain newest
 same "   the proposal is at the newest commit" "$(pinned follow-upstream-newest COMMIT)" "$third"
 same "   and is again master and that line only" "$(ours diff --numstat master follow-upstream-newest)" "$(printf '1\t1\tcove/pin')"
@@ -112,7 +126,7 @@ same "   and is master and that line only" "$(ours diff --numstat master follow-
 git -C "$t/other" fetch -q; git -C "$t/other" merge -q --no-edit origin/follow-upstream-newest; git -C "$t/other" push -q origin master; git -C "$work" pull -q --ff-only origin master
 says "a person merged it: nothing new" "new=false" "$c/takeover.sh" find newest
 
-before=$(main) tip=$(ours rev-parse follow-upstream-newest) asked=$(wc -l <"$t/gh.log")
+before=$(main) tip=$(ours rev-parse follow-upstream-newest)
 printf 'package mutagen\n\nimport "testing"\n\nfunc TestRed(t *testing.T) { t.Fatal("red-by-design") }\n' >"$up/pkg/mutagen/red_test.go"
 commit "a test that fails" >/dev/null
 refuses "a red test of upstream's stops it" "red-by-design" chain newest
@@ -133,7 +147,7 @@ commit "a link where we write" >/dev/null
 refuses "a link in the place of a file we change stops it" "no pkg/mutagen/version.go" chain newest
 same "   and nothing was written through it" "$(cat "$t/outside")" outside
 rm "$up/pkg/mutagen/version.go"; number 19 dev; good=$(commit "good again")
-same "   after all of these: master, the branch and the pull request are as before" "$(main) $(ours rev-parse follow-upstream-newest) $(wc -l <"$t/gh.log")" "$before $tip $asked"
+same "   after all of these: master and the branch are as before" "$(main) $(ours rev-parse follow-upstream-newest)" "$before $tip"
 refuses "a proposal of something that is no commit" "not a commit" "$c/takeover.sh" propose newest "\$(touch $t/pwned)"
 refuses "a proposal of a version that is none" "not a version" "$c/takeover.sh" propose version "$good" 'v1.0.0;touch pwned'
 
@@ -142,7 +156,7 @@ refuses "upstream's history was rewritten" "was rewritten" "$c/takeover.sh" find
 git -C "$up" switch -q -f master
 
 echo "A version of upstream's"
-cd "$t"; rm "$t/number"
+cd "$t"
 git -C "$up" tag v0.18.9
 says "one older than the first we build is not followed" "new=false" "$c/takeover.sh" find version
 # On a branch of its own, as upstream makes its versions.
@@ -160,8 +174,45 @@ says "   and still not published" "go=false" "$c/release.sh" plan
 refuses "   not by hand either" "not a commit of our master" "$c/release.sh" plan "$(ours rev-parse follow-upstream-version)"
 git -C "$work" fetch -q; git -C "$work" merge -q --ff-only origin/follow-upstream-version; git -C "$work" push -q origin master
 says "a person merged it: nothing new" "new=false" "$c/takeover.sh" find version
+runs "pin, with a version: upstream has what it names" "$c/takeover.sh" pin
 git -C "$up" tag -f v0.19.0 "$good" >/dev/null
 refuses "upstream moves the tag of a version" "has moved its tag" "$c/takeover.sh" find version
+
+
+echo "A pull request that changes pin"
+refuses "upstream has moved the tag of its version" "not the commit of upstream's tag" "$c/takeover.sh" pin
+git -C "$up" tag -f v0.19.0 "$v19" >/dev/null
+under=$(git -C "$work" rev-parse HEAD^1) # master before the version was merged
+latest() { # <status> <conclusion> <job> <its conclusion>: the newest daily run
+    printf '{"workflow_runs": [{"id": 8, "status": "%s", "conclusion": %s}]}' "$1" "$2" >"$t/runs.json"
+    printf '{"jobs": [{"name": "version / find", "conclusion": "success"}, {"name": "%s", "conclusion": "%s"}]}' "$3" "$4" >"$t/jobs.json"
+}
+latest completed '"success"' "version / propose $v19" success; : >"$t/summary"
+runs "a new version, and the newest daily run is green for it" "$c/takeover.sh" pin "$under"
+says "   that run is named" "https://example.org/o/r/actions/runs/8" cat "$t/summary"
+latest completed '"failure"' "version / propose $v19" success; refuses "the newest run is red" "not green" "$c/takeover.sh" pin "$under"
+latest in_progress null "version / propose $v19" success; refuses "the newest run is not finished" "not finished" "$c/takeover.sh" pin "$under"
+latest completed '"success"' "version / propose $second" success; refuses "it is green for another commit" "did not test this commit" "$c/takeover.sh" pin "$under"
+latest completed '"success"' "newest / propose $v19" success; refuses "it is green for that commit, but not as a version" "did not test this commit" "$c/takeover.sh" pin "$under"
+latest completed '"success"' "version / propose $v19" skipped; refuses "its job was skipped" "did not test this commit" "$c/takeover.sh" pin "$under"
+echo '{"workflow_runs": []}' >"$t/runs.json"; refuses "there is no run" "there is no run" "$c/takeover.sh" pin "$under"
+runs "a pull request that leaves pin alone needs none" "$c/takeover.sh" pin HEAD
+sed "s/^COMMIT=.*/COMMIT=$first/" "$c/pin" >"$t/pin"; cp "$t/pin" "$c/pin"
+latest completed '"success"' "newest / propose $first" success; runs "a new commit of the default branch is asked for as such" "$c/takeover.sh" pin HEAD
+latest completed '"success"' "newest / propose $second" success; refuses "   and refused if another was tested" "did not test this commit" "$c/takeover.sh" pin HEAD
+git -C "$work" checkout -q cove/pin
+cp "$c/pin" "$t/pin"
+try() { # <what> <reason> <sed command>
+    sed "$3" "$t/pin" >"$c/pin"; refuses "$1" "$2" "$c/takeover.sh" pin; cp "$t/pin" "$c/pin"
+}
+try "a command in it" "the form it should" '$a touch pwned'
+try "a command in a value" "the form it should" 's/^BUILD=.*/BUILD=$(touch pwned)/'
+try "a value twice" "the form it should" '/^BUILD=/p'
+try "a value missing" "the form it should" '/^GO=/d'
+try "a commit that is too short" "the form it should" 's/^COMMIT=.*/COMMIT=abc/'
+try "a version without its commit" "only one of" 's/^VERSION_COMMIT=.*/VERSION_COMMIT=/'
+# Upstream can be asked for it, as GitHub gives out every fork's commits, and it is not in upstream's branch.
+try "a commit that is not in upstream's default branch" "not in upstream's default branch" "s/^COMMIT=.*/COMMIT=$v19/"
 
 echo "The release"
 says "the version that was merged" "name=cove-v0.19.0-cove1" "$c/release.sh" plan
@@ -195,13 +246,15 @@ says "   and the next run has nothing to do" "go=false" "$c/release.sh" plan
 same "   there is one tag, with a name of ours" "$(ours tag)" cove-v0.19.0-cove1
 same "   and it was the last thing done" "$(grep "^release" "$t/gh.log" | tail -1)" "release edit cove-v0.19.0-cove1 --draft=false"
 
-echo "A red run"
-red() { : >"$t/gh.log"; COMMIT_TRIED=$third RESULTS="find=success test=failure build=success propose=skipped" "$c/takeover.sh" red newest; cat "$t/gh.log"; }
-red >"$t/out"; same "no pull request is open: nothing is opened" "$(grep -vc '^pr list' "$t/gh.log" || true)" 0
-echo 7 >"$t/number"
-says "one is open: it says so in a comment" "pr comment 7" red
-says "   and which job it was" "| test | failure |" red
-refuses "results with something else in them" "something else" env RESULTS='test=$(touch pwned)' "$c/takeover.sh" red newest
+echo "A run that is not green"
+not_green() { : >"$GITHUB_STEP_SUMMARY"; COMMIT_TRIED=$third RESULTS="find=success test=failure build=success propose=skipped" "$c/takeover.sh" summary newest; cat "$GITHUB_STEP_SUMMARY"; }
+says "its summary names the commit" "$third" not_green
+says "   and which job it was" "| test | failure |" not_green
+says "   and that the branch does not show it" "it still holds an older commit" not_green
+cancelled() { : >"$GITHUB_STEP_SUMMARY"; RESULTS="find=success test=$1 build=cancelled propose=skipped" "$c/takeover.sh" summary newest; cat "$GITHUB_STEP_SUMMARY"; }
+says "a job that only was cancelled: start it again" "Start the run again" cancelled success
+says "   but with a red one beside it, it is red" "## Red" cancelled failure
+refuses "results with something else in them" "something else" env RESULTS='test=$(touch pwned)' "$c/takeover.sh" summary newest
 
 echo "The workflows"
 if [ -d "$here/../.github/workflows" ]; then python3 "$here/selftest.py" workflows "$here/../.github/workflows" || failed=1; fi

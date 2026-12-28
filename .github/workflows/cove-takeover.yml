@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Each day: is there something new upstream? What is good comes as a pull request; a person merges it or not.
+# Each day: is there something new upstream? What is good comes as a branch; a person opens the pull request, and merges it or not.
 name: Follow upstream
 on:
   schedule:
@@ -14,7 +14,6 @@ jobs:
     # The most any job in there may ask for; each asks for its own part.
     permissions:
       contents: write
-      pull-requests: write
     uses: ./.github/workflows/cove-follow.yml
     with:
       kind: newest
@@ -23,7 +22,6 @@ jobs:
     # The most any job in there may ask for; each asks for its own part.
     permissions:
       contents: write
-      pull-requests: write
     uses: ./.github/workflows/cove-follow.yml
     with:
       kind: version

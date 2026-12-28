@@ -22,25 +22,28 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 
 ## Each day
 
-The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests and builds and checks every file. If all is green, it opens or updates a pull request that changes `cove/pin` only. If not, the run is red, and a pull request that is still open says so in a comment. **It never changes `master`: a person reads what changed upstream and merges.**
+The workflow *Follow upstream* looks for a new commit on upstream's default branch and for a new version. It runs the tests and builds and checks every file. If all is green, it pushes a branch that changes `cove/pin` only: `follow-upstream-newest` or `follow-upstream-version`. If not, the run is red, its summary says for which commit and what failed, and the branch stays as it was. **It opens no pull request and never changes `master`: persons do both.**
 
-The pull request has no checks of its own, because GitHub starts none for a pull request made by a workflow. The run it names is the proof. To merge one:
+**To open the pull request:** the green run's summary has a link with title and text filled in, and the same as a command. When a later run moves the branch on, an open pull request moves with it, but its checks don't start, because GitHub starts none for a workflow's push: close it and open it again.
 
-1. **Open that run** and see that all of it is green, for the commit in the pull request. If a comment names a later run that was red, find out why first.
+**Every pull request has two checks,** `pin` and `scripts`, and `master` can require both. `scripts` tests our scripts. `pin` sees that `cove/pin` has the right form and that upstream really has what it names; and if the commit or the version there is new, that the newest run of *Follow upstream* is finished, all green, and tested exactly that. To merge one:
+
+1. **Look at the newest run of *Follow upstream*.** The check `pin` saw the one that was newest when the check ran. A later one that is not green changes neither the branch nor the check: find out why first. The branch's newest commit names the run that made it, in its last line, `Run: …`; an older one than the newest is fine if both tested the same commit.
 2. **A security reviewer reads what changed upstream** between the two commits in `cove/pin`: with `git diff` in a clone, because GitHub's comparison page leaves things out when a change is large. That includes each Go module whose version changed in `go.mod`, compared with its version before, and files that are not text. The reviewer names the upstream commit they read and the pull request's head that goes with it.
 3. **Somebody else merges exactly that head:** `gh pr merge <number> --merge --match-head-commit <head>`. If the daily run has moved the pull request on since, this refuses, and what is new is read first.
 
-GitHub itself only asks for a code owner's approval, and takes it back when the pull request moves on. It does not check the rest.
+GitHub itself asks for a code owner's approval, takes it back when the pull request moves on, and asks for the two checks where they are required. It does not know whether anybody read the change.
 
 When it stops:
 
-- *history was rewritten*, or *moved its tag*: find out why at upstream before anything else. Then change `cove/pin` by hand, in a pull request.
+- the summary says *did not run to its end*: a job was cancelled, often because GitHub had no free Mac. Nothing was found to be wrong: start the run again.
+- *history was rewritten*, or *moved its tag*: find out why at upstream before anything else. Then change `cove/pin` by hand, in a pull request. Its check `pin` stays red, because the daily run is red until this is merged: run the tests and builds of that commit elsewhere, and somebody who may go around the required checks merges it.
 - *does not fit* or *a file of its own*: upstream changed where our line or our test goes. Change `cove/source.sh` or `cove/overlay/`.
 - a module's licence is not known: read it, then add it to `cove/notices.py` if it may be shipped.
 
 ## A release
 
-- **A version of upstream's:** merge the pull request *Upstream's version …*. That publishes it.
+- **A version of upstream's:** merge the pull request *Upstream's version …*, from `follow-upstream-version`. That publishes it.
 - **Something newer than upstream's last version:** run the workflow *Release* by hand with a commit of `master`. It publishes the `COMMIT` in that commit's `cove/pin`, with the first digits of it in the name.
 - **The same code built differently** (another Go, another flag): raise `BUILD` in `cove/pin`.
 

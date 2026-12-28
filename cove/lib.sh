@@ -5,6 +5,11 @@
 # (40 hex digits) and versions made of digits and dots come out of these functions.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 die() { echo "$(basename "$0"): $*" >&2; exit 1; }
+# pin is read as a piece of shell, and a pull request can change it: so first, that it holds its seven values and nothing else.
+if grep -qvE '^(#.*|UPSTREAM=https://[A-Za-z0-9./_-]+|(COMMIT|VERSION_COMMIT)=[0-9a-f]{40}|VERSION=v[0-9]+\.[0-9]+\.[0-9]+|VERSION=|VERSION_COMMIT=|GO=go[0-9]+(\.[0-9]+)+|BUILD=[1-9][0-9]*|FIRST=[0-9]+\.[0-9]+\.[0-9]+)$' "$here/pin" ||
+    [ "$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$here/pin" | LC_ALL=C sort | tr '\n' ' ')" != "BUILD COMMIT FIRST GO UPSTREAM VERSION VERSION_COMMIT " ]; then
+    die "pin does not have the form it should"
+fi
 # shellcheck source=cove/pin
 . "$here/pin"
 UPSTREAM=${COVE_UPSTREAM:-$UPSTREAM} # the tests name a repository of their own

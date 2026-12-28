@@ -72,12 +72,12 @@ def archives(checker, t, version):
 # Every right any job has. Another one has to be written here too, where a reader sees it.
 READ = {"contents": "read"}
 # What cove-follow.yml may hand out to its jobs; none of them has all of it.
-FOLLOW = {"contents": "write", "pull-requests": "write"}
+FOLLOW = {"contents": "write"}
 RIGHTS = {
     "cove-test.yml": {"test": READ},
     "cove-build.yml": {"mac": READ, "pack": READ},
-    "cove-scripts.yml": {"scripts": READ},
-    "cove-follow.yml": {"find": READ, "test": READ, "build": READ, "propose": {"contents": "write", "pull-requests": "write"}, "red": READ | {"pull-requests": "write"}},
+    "cove-scripts.yml": {"pin": READ | {"actions": "read"}, "scripts": READ},
+    "cove-follow.yml": {"find": READ, "test": READ, "build": READ, "propose": {"contents": "write"}, "summary": READ},
     "cove-takeover.yml": {"newest": FOLLOW, "version": FOLLOW, "awake": {"actions": "write"}},
     "cove-release.yml": {"plan": READ, "test": READ, "first": READ, "second": READ, "publish": {"contents": "write", "id-token": "write", "attestations": "write"}},
 }
@@ -102,6 +102,8 @@ def workflows(folder):
             problems.append("a job has other rights than selftest.py says")
         if re.search(r"\bsecrets\b|cache", text):
             problems.append("a secret or a cache")
+        if file == "cove-scripts.yml" and (w[True]["pull_request"] != {"branches": ["master"]} or any({"if", "name", "needs"} & set(j) for j in w["jobs"].values())):
+            problems.append("a required check might not start, or has another name")
         for name, job in w["jobs"].items():
             if (file, name) in BEFORE and (set(job["needs"]) != BEFORE[file, name] or "if" in job):
                 problems.append(f"{name} does not wait for everything")
