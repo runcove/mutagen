@@ -8,6 +8,7 @@ import (
 	"io"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -70,10 +71,27 @@ func TestZstandardBroken(t *testing.T) {
 	}
 }
 
-// The library up to v1.20.1 panics on this frame (GO-2026-6865; the bytes are
-// from the test that came with its repair). That would end the daemon with all
-// its sessions.
+// panics is a stream whose reading panics below the library, in the place
+// where a mistake of the library's own would.
+type panics struct{}
+
+func (panics) Read([]byte) (int, error) { panic("by design") }
+
+// A panic while a stream is read would end the daemon with all its sessions.
 func TestZstandardPanicIsAnError(t *testing.T) {
+	decompressor := Algorithm_AlgorithmZstandard.Decompress(panics{})
+	_, first := decompressor.Read(make([]byte, 1))
+	if first == nil || !strings.Contains(first.Error(), "by design") {
+		t.Fatal("the panic became", first)
+	}
+	if _, err := decompressor.Read(make([]byte, 1)); err != first {
+		t.Errorf("a read after it says %v, not %v", err, first)
+	}
+}
+
+// The library up to v1.20.1 panics on this frame (GO-2026-6865; the bytes are
+// from the test that came with its repair). Ours finds the mistake by itself.
+func TestZstandardKnownBadFrame(t *testing.T) {
 	frame := slices.Concat(
 		[]byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x38, 0x74, 0x06, 0x00, 0x42, 0xb8, 0x32, 0x0d, 0x1a, 0x00, 0x00, 0x00, 0x90, 0xaf, 0xfa, 0xff, 0x03, 0x00, 0x80, 0xff, 0x7f},
 		bytes.Repeat([]byte{0xa5, 0x94, 0x52, 0x4a, 0x29}, 37),
@@ -87,13 +105,12 @@ func TestZstandardPanicIsAnError(t *testing.T) {
 		bytes.Repeat([]byte{0x31, 0xc6, 0x18, 0x63, 0x8c}, 1365),
 		[]byte{0x31, 0x06, 0x00},
 	)
-	decompressor := Algorithm_AlgorithmZstandard.Decompress(bytes.NewReader(frame))
-	_, first := io.Copy(io.Discard, decompressor)
-	if first == nil {
+	_, err := io.Copy(io.Discard, Algorithm_AlgorithmZstandard.Decompress(bytes.NewReader(frame)))
+	if err == nil {
 		t.Fatal("no error")
 	}
-	if _, err := decompressor.Read(make([]byte, 1)); err != first {
-		t.Errorf("a read after it says %v, not %v", err, first)
+	if strings.HasPrefix(err.Error(), "broken Zstandard stream") {
+		t.Error("the library panicked:", err)
 	}
 }
 

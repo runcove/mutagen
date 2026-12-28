@@ -6,7 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d) && [ -d "$t" ] || exit 2
-trap 'rm -rf "$t"' EXIT
+trap 'rm -rf "$t" "${cache:-$t}/cache/download/cove.invalid"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
 unset GITHUB_OUTPUT
@@ -24,7 +24,19 @@ up=$t/upstream
 git init -q -b master "$up"
 method=pkg/synchronization/compression/zstandard_nosspl.go # one of the files that ours take the place of
 mkdir -p "$up"/{pkg/mutagen,sspl,scripts,cmd/mutagen,pkg/synchronization/{endpoint/local,compression},.github/workflows}
-printf 'module github.com/mutagen-io/mutagen\n\ngo 1.25.0\n' >"$up/go.mod"; : >"$up/go.sum"
+# It names a library, made up as well, that our scripts raise. v1.2.0 needs a second one.
+cache=$(go env GOMODCACHE); export COVE_GOPROXY=file://$t/proxy,https://proxy.golang.org
+library() { # <name> <version> [<what it requires>]: puts it on a proxy of our own, and prints its two lines for a go.sum
+    local at=$t/proxy/cove.invalid/$1/@v; mkdir -p "$at"
+    printf 'module cove.invalid/%s\n\ngo 1.25\n%s' "$1" "${3:+$'\n'require $3$'\n'}" >"$at/$2.mod"
+    echo "{\"Version\": \"$2\"}" >"$at/$2.info"
+    python3 -I -c 'import base64, hashlib, sys
+module, path = sys.argv[1:]
+line = hashlib.sha256(open(path, "rb").read()).hexdigest() + "  go.mod\n"
+print(f"{module} h1:{43 * chr(65)}=\n{module}/go.mod h1:{base64.b64encode(hashlib.sha256(line.encode()).digest()).decode()}")' "cove.invalid/$1 $2" "$at/$2.mod"
+}
+names() { printf 'module github.com/mutagen-io/mutagen\n\ngo 1.25.0\n\nrequire (\n\tcove.invalid/lib %s\n)\n' "$1" >"$up/go.mod"; library lib "$1" >"$up/go.sum"; }
+names v1.0.0
 number() { printf 'package mutagen\n\nimport "fmt"\n\nconst (\n\tVersionMajor = 0\n\tVersionMinor = %s\n\tVersionPatch = 0\n\tVersionTag = "%s"\n)\n\nfunc Version() string {\n\treturn fmt.Sprintf("%%d.%%d.%%d-%%s", VersionMajor, VersionMinor, VersionPatch, VersionTag)\n}\n' "$1" "$2" >"$up/pkg/mutagen/version.go"; }
 number 19 dev
 printf 'package main\n\nimport (\n\t"fmt"\n\n\t"github.com/mutagen-io/mutagen/pkg/mutagen"\n)\n\nfunc main() { fmt.Println(mutagen.Version()) }\n' >"$up/cmd/mutagen/main.go"
@@ -43,6 +55,7 @@ cp -R "$here" "$work/cove"; rm -rf "$work/cove/overlay"
 mkdir -p "$work"/cove/overlay/pkg/synchronization/{endpoint/local,compression}
 printf 'package compression\n\nconst Has = true\n' >"$work/cove/overlay/$method"
 (cd "$up"; sha256sum "$method" 2>/dev/null || shasum -a 256 "$method") >"$work/cove/replaced"
+library lib v1.1.0 >"$work/cove/raised"
 printf 'package local\n\nimport "testing"\n\nfunc TestBorderHere(t *testing.T) {}\n' >"$work/cove/overlay/pkg/synchronization/endpoint/local/border_test.go"
 # Whatever our own pin says today, these tests begin at the same place.
 sed -i.bak -e "s/^COMMIT=.*/COMMIT=$first/" -e 's/^VERSION=.*/VERSION=/' -e 's/^VERSION_COMMIT=.*/VERSION_COMMIT=/' -e 's/^BUILD=.*/BUILD=1/' -e 's/^FIRST=.*/FIRST=0.19.0/' "$work/cove/pin"; rm "$work/cove/pin.bak"
@@ -99,6 +112,7 @@ echo 'on: [push, schedule]' >"$up/.github/workflows/ci.yml"; echo 'on: push' >"$
 second=$(commit "upstream changes its own workflows")
 runs "upstream changes its workflows: a green take-over is proposed all the same" chain newest
 same "   our file is in the place of upstream's" "$(cat "$t/tested/$method")" "$(cat "$c/overlay/$method")"
+same "   and the library is the version in raised, in go.mod and in go.sum" "$(grep -h cove.invalid "$t/tested/go.mod" "$t/tested/go.sum")" "$(printf '\tcove.invalid/lib v1.1.0\n'; cat "$c/raised")"
 says "   its summary has a link that fills in the pull request" "https://example.org/o/r/compare/master...follow-upstream-newest?quick_pull=1&title=Follow+upstream%27s+default+branch&body=Upstream%27s" cat "$t/summary"
 # The command in the summary, run as somebody would who copies it.
 sed -n '/^```sh$/,/^```$/p' "$t/summary" | sed '1d;$d' >"$t/command"; bash "$t/command"
@@ -151,6 +165,26 @@ cp "$t/method" "$up/$method"; commit "it is back" >/dev/null
 mv "$c/overlay/$method" "$t/ours"
 refuses "a file to take the place of, and none of ours for it" "no file of ours" chain newest
 mv "$t/ours" "$c/overlay/$method"
+
+names v1.1.0; commit "upstream has the library as we raise it" >/dev/null
+refuses "upstream has the version that we raise a library to" "the same or a newer version" chain newest
+names v1.10.0; newer=$(commit "and a newer one")
+refuses "   or a newer one" "the same or a newer version" chain newest
+cp "$c/raised" "$t/raised"; : >"$c/raised"
+runs "   and with nothing in raised it is upstream's" "$c/source.sh" "$newer" "$t/s2"
+same "   really" "$(cat "$t/s2/go.mod" "$t/s2/go.sum")" "$(cat "$up/go.mod" "$up/go.sum")"
+cp "$t/raised" "$c/raised"
+printf 'module github.com/mutagen-io/mutagen\n\ngo 1.25.0\n' >"$up/go.mod"; : >"$up/go.sum"; commit "upstream does without the library" >/dev/null
+refuses "upstream names the library no more" "does not name cove.invalid/lib" chain newest
+names v1.0.0; commit "and names it again" >/dev/null
+library other v1.0.0 >>"$up/go.sum"; commit "the sums of another library" >/dev/null
+library lib v1.2.0 "cove.invalid/other v1.0.0" >"$c/raised"
+refuses "a version that brings another module with it" "another module changes too" chain newest
+sed 's|/go.mod h1:...|/go.mod h1:AAA|' "$t/raised" >"$c/raised"
+refuses "a wrong sum in raised" "a sum in raised is wrong" chain newest
+echo 'cove.invalid/lib latest' >"$c/raised"
+refuses "no exact version in raised" "does not hold the two lines" chain newest
+cp "$t/raised" "$c/raised"; names v1.0.0
 
 sed -i.bak 's/^\tVersionTag = .*/\tVersionTag = buildTag/' "$up/pkg/mutagen/version.go"; rm "$up/pkg/mutagen/version.go.bak"
 commit "the line we change looks different" >/dev/null

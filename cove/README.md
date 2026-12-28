@@ -6,11 +6,12 @@
 
 - **The folder `sspl/` is deleted** before the build.
 - **The version name,** one line, for example `0.19.0-cove2`. (Under the name `dev` Mutagen keeps its files in other places; and the half in a VM is found by this name.)
-- **Zstandard and XXH128 work.** Mutagen has these two faster methods only in its SSPL part. Here they come from free libraries, [`klauspost/compress`](https://github.com/klauspost/compress) and [`zeebo/xxh3`](https://github.com/zeebo/xxh3), in the versions that upstream's `go.mod` names. Three small files of ours, in `cove/overlay/`, take the place of three of upstream's; `cove/replaced` names them. They were written from the libraries' documentation and Mutagen's MIT code, without a look into `sspl/`.
+- **Zstandard and XXH128 work.** Mutagen has these two faster methods only in its SSPL part. Here they come from free libraries, [`klauspost/compress`](https://github.com/klauspost/compress) and [`zeebo/xxh3`](https://github.com/zeebo/xxh3). Three small files of ours, in `cove/overlay/`, take the place of three of upstream's; `cove/replaced` names them. They were written from the libraries' documentation and Mutagen's MIT code, without a look into `sspl/`.
+- **One library is newer** than upstream's `go.mod` says: `klauspost/compress` is v1.20.5 and not v1.18.5, because before v1.20.2 a broken Zstandard stream makes it panic ([GO-2026-6865](https://pkg.go.dev/vuln/GO-2026-6865)). DEFLATE comes from it too. `cove/raised` holds that version with its two checksums, as `go.sum` writes them. `source.sh` puts them in, and stops if any other module would change with it.
 
 **The defaults are upstream's:** SHA-1 and DEFLATE, unless somebody asks for others: `mutagen sync create --hash xxh128 --compression zstandard …`. Mutagen compresses only what goes to another computer or a VM, not between two folders on one. XXH128 is not a cryptographic hash: it finds changes, but somebody can make two different files with the same sum on purpose, and Mutagen then takes them for the same.
 
-A Zstandard stream may refer back 1 MB at most, and both sides work without threads of their own. So a session keeps a few MB, however long it runs, and a stream from the other side that asks for more is refused. One that makes the library panic (GO-2026-6865) ends its session with an error, and not the daemon.
+A Zstandard stream may refer back 1 MB at most, and both sides work without threads of their own. So a session keeps a few MB, however long it runs, and a stream from the other side that asks for more is refused. If a stream ever makes the library panic, that ends its session with an error, and not the daemon.
 
 Our own files are under the MIT licence, as Mutagen is ([`LICENSE`](../LICENSE)).
 
@@ -19,7 +20,8 @@ Ours are this folder, `.github/workflows/`, `.github/CODEOWNERS` and `.github/RE
 | | |
 |---|---|
 | `cove/pin` | upstream's commit and version, the Go toolchain, our build number |
-| `cove/source.sh`, `sums.sh` | fetch that commit, change the version's line, put our files in; compare its modules with Go's checksum database |
+| `cove/source.sh`, `sums.sh` | fetch that commit, change the version's line, raise one library, put our files in; compare its modules with Go's checksum database |
+| `cove/raised` | the library that we take in a newer version than upstream, with its checksums |
 | `cove/replaced` | the files of upstream's that ours take the place of, each with its checksum |
 | `cove/test.sh`, `overlay/` | upstream's tests; our three files, and our tests of them and of what Cove relies on |
 | `cove/build.sh`, `pack.py`, `notices.py` | the programs, the archives, the licence texts |
@@ -51,6 +53,8 @@ When it stops:
 - *history was rewritten*, or *moved its tag*: find out why at upstream before anything else. Then change `cove/pin` by hand, in a pull request. Its check `pin` stays red, because the daily run is red until this is merged: run the tests and builds of that commit elsewhere, and somebody who may go around the required checks merges it.
 - *does not fit* or *a file of its own*: upstream changed where our line or a file of ours goes. Change `cove/source.sh` or `cove/overlay/`.
 - *a file that ours takes the place of*: read what upstream changed in it, change ours in `cove/overlay/` if needed, then put the new checksum into `cove/replaced`.
+- *the same or a newer version than raised*: upstream has caught up. Empty `cove/raised`, but leave the file there: then nothing is raised.
+- *is raised still needed* or *another module*: upstream's `go.mod` has changed around that library. Look whether its version there has the repair. If not, find one for `cove/raised` that fits.
 - a module's licence is not known: read it, then add it to `cove/notices.py` if it may be shipped.
 
 ## A release

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # source.sh <upstream commit> <new directory> [<upstream version>]: Mutagen at that commit as we build it, and prints the version name.
-# What differs from upstream: the folder `sspl/` is gone, the version has our tag, the files that `replaced` names are ours, and our
-# tests are beside theirs.
+# What differs from upstream: the folder `sspl/` is gone, the version has our tag, the library in `raised` is newer, the files that
+# `replaced` names are ours, and our tests are beside theirs.
 # The commit's hash decides what is accepted, wherever it is fetched from.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -45,6 +45,40 @@ if release and release != "v" + version:
 open(path, "w", encoding="utf-8").write(line.sub(f'\tVersionTag = "{tag}"', text))
 print(f"{version}-{tag}")
 PY
+
+# One library in a newer version than upstream's go.mod names, because upstream's has a known weak spot. `raised` has the two lines that
+# go.sum gets for it; Go and sums.sh compare them as they do all others. If `raised` is empty, nothing is raised.
+modules() { (go_settings; go list -m -f '{{.Path}} {{.Version}}{{with .Replace}} => {{.Path}} {{.Version}}{{end}}' all); }
+if [ -s "$here/raised" ]; then
+    before=$(modules) || die "cannot list upstream's modules"
+    change=$(python3 -I - "$here/raised" <<'PY'
+import re, sys
+ours = open(sys.argv[1], encoding="utf-8").read()
+h1 = r"h1:[A-Za-z0-9+/]{43}="
+form = re.fullmatch(rf"([a-z0-9./-]+) (v[0-9]+\.[0-9]+\.[0-9]+) {h1}\n\1 \2/go\.mod {h1}\n", ours)
+if not form:
+    sys.exit("source.sh: raised does not hold the two lines of go.sum for one module")
+module, new = form.groups()
+mod, sums = (open(path, encoding="utf-8").read() for path in ("go.mod", "go.sum"))
+old = re.findall(rf"^\t{re.escape(module)} (v[0-9]+\.[0-9]+\.[0-9]+)$", mod, re.M)
+if len(old) != 1:
+    sys.exit(f"source.sh: upstream's go.mod does not name {module} as it did: is raised still needed?")
+old = old[0]
+if [int(n) for n in old[1:].split(".")] >= [int(n) for n in new[1:].split(".")]:
+    sys.exit(f"source.sh: upstream has {module} in the same or a newer version than raised now: empty cove/raised")
+theirs = re.compile(rf"^{re.escape(module)} {re.escape(old)}(?:/go\.mod)? {h1}\n", re.M)
+if len(theirs.findall(sums)) != 2:
+    sys.exit(f"source.sh: upstream's go.sum does not have the two lines for {module}")
+open("go.mod", "w", encoding="utf-8").write(mod.replace(f"\t{module} {old}\n", f"\t{module} {new}\n"))
+open("go.sum", "w", encoding="utf-8").write(theirs.sub("", theirs.sub(lambda _: ours, sums, count=1)))
+print(module, old, new)
+PY
+    ) || exit 1
+    read -r module old new <<<"$change"
+    after=$(modules) || die "Go does not take $module $new: a sum in raised is wrong, or another module would have to be raised too"
+    grep -qxF "$module $new" <<<"$after" || die "Go takes another version than $module $new"
+    [ "$(grep -vxF "$module $old" <<<"$before")" = "$(grep -vxF "$module $new" <<<"$after")" ] || die "with $module $new another module changes too"
+fi
 
 # In these files upstream says that a method is only in its SSPL part. Ours have it, and take their place. Each was read as it is at
 # the sum in `replaced`: what upstream changes there since, a person reads before ours go in.

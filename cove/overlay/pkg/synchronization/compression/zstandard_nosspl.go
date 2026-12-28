@@ -30,8 +30,10 @@ func compressZstandard(compressed io.Writer) stream.WriteFlushCloser {
 	return compressor
 }
 
-// zstandardDecompressor makes an error of a panic in the library, which a
-// broken stream can bring about (GO-2026-6865): it would end the whole daemon.
+// zstandardDecompressor makes an error of a panic in the library, which would
+// end the whole daemon. A broken stream could bring one about up to v1.20.1
+// (GO-2026-6865). The version we build with has the repair, but nobody can
+// promise that it was the last such mistake.
 type zstandardDecompressor struct {
 	decoder *zstd.Decoder
 	err     error
